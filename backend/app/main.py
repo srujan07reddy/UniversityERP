@@ -10,6 +10,8 @@ from app.core.logging import logger, setup_logging
 from app.core.middleware import RequestLoggingMiddleware
 from app.api.v1.router import api_v1_router
 from app.database.session import check_database_connection, close_database_connections
+from app.platform.access_control.cache import authz_cache_manager
+from app.platform.access_control.contracts import pip_resolver_registry
 
 
 @asynccontextmanager
@@ -20,6 +22,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     """
     # Startup actions
     setup_logging()
+    pip_resolver_registry.register_defaults()
     logger.info(f"Starting {settings.PROJECT_NAME} (v{settings.VERSION})")
     logger.info(f"Environment: {settings.ENVIRONMENT} | Debug: {settings.DEBUG} | Log Level: {settings.LOG_LEVEL} | Log Format: {settings.LOG_FORMAT}")
 
@@ -33,6 +36,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     yield
     
     # Shutdown actions
+    await authz_cache_manager.close()
     await close_database_connections()
     logger.info(f"Shutting down {settings.PROJECT_NAME}")
 

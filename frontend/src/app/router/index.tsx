@@ -1,1 +1,49 @@
-﻿// Placeholder for frontend/src/app/router/index.tsx
+import React from 'react';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { RequireAuth } from '@/app/guards/RouteGuard';
+import { AppShell } from '@/app/layouts';
+import { LoginPage } from '@/features/authentication/LoginPage';
+import { AcademicsPage } from '@/workspaces/AcademicsPage';
+import { AnalyticsPage } from '@/workspaces/AnalyticsPage';
+import { AttendancePage } from '@/workspaces/AttendancePage';
+import { CampusOpsPage } from '@/workspaces/CampusOpsPage';
+import { ExaminationsPage } from '@/workspaces/ExaminationsPage';
+import { FinancePage } from '@/workspaces/FinancePage';
+import { IdentityProfilePage } from '@/workspaces/IdentityProfilePage';
+import { NotificationsPage } from '@/workspaces/NotificationsPage';
+import { PlacementsPage } from '@/workspaces/PlacementsPage';
+import { ResearchPage } from '@/workspaces/ResearchPage';
+import { WorkflowInboxPage } from '@/workspaces/WorkflowInboxPage';
+import { WorkspaceOverviewPage } from '@/workspaces/WorkspaceOverviewPage';
+
+export const AppRouter: React.FC = () => {
+  return (
+    <BrowserRouter>
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route
+          path="/"
+          element={
+            <RequireAuth>
+              <AppShell />
+            </RequireAuth>
+          }
+        >
+          <Route index element={<WorkspaceOverviewPage />} />
+          <Route path="academics" element={<AcademicsPage />} />
+          <Route path="attendance" element={<AttendancePage />} />
+          <Route path="examinations" element={<ExaminationsPage />} />
+          <Route path="finance" element={<FinancePage />} />
+          <Route path="placements" element={<PlacementsPage />} />
+          <Route path="research" element={<ResearchPage />} />
+          <Route path="campus-ops" element={<CampusOpsPage />} />
+          <Route path="analytics" element={<AnalyticsPage />} />
+          <Route path="workflows" element={<WorkflowInboxPage />} />
+          <Route path="notifications" element={<NotificationsPage />} />
+          <Route path="identity" element={<IdentityProfilePage />} />
+        </Route>
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </BrowserRouter>
+  );
+};

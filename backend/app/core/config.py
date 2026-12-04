@@ -42,6 +42,17 @@ class Settings(BaseSettings):
     POSTGRES_DB: str = "university_erp"
     DATABASE_URL: Optional[str] = None
 
+    # Valkey / Redis Cache & Outbox Sync
+    VALKEY_HOST: str = "localhost"
+    VALKEY_PORT: int = 6379
+    REDIS_URL: Optional[str] = None
+
+    # Reverse Proxy & Environmental Context Security (Stage 4.3)
+    TRUSTED_PROXY_NETWORKS: List[str] = ["127.0.0.1/32", "::1/128", "172.16.0.0/12"]
+    MAX_PROXY_HOPS: int = 5
+    AUTHZ_CACHE_TTL_SECONDS: int = 60
+    PIP_RESOLVER_TIMEOUT_SECONDS: float = 0.5
+
     # Connection Pooling & Tuning
     DB_POOL_SIZE: int = 10
     DB_MAX_OVERFLOW: int = 20
@@ -78,6 +89,8 @@ class Settings(BaseSettings):
         "https://localhost:5173",
         "http://localhost:3000",
         "http://127.0.0.1:5173",
+        "https://localhost",
+        "capacitor://localhost",
     ]
 
     @field_validator("BACKEND_CORS_ORIGINS", mode="before")
@@ -110,6 +123,10 @@ class Settings(BaseSettings):
     @property
     def jwt_secret(self) -> str:
         return self.JWT_SECRET_KEY or self.SECRET_KEY
+
+    @property
+    def valkey_url(self) -> str:
+        return self.REDIS_URL or f"redis://{self.VALKEY_HOST}:{self.VALKEY_PORT}/0"
 
 
 @lru_cache()

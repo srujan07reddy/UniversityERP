@@ -72,10 +72,20 @@ class RequestLoggingMiddleware:
                 headers_list = [
                     (k, v)
                     for k, v in message.get("headers", [])
-                    if k.lower() not in (b"x-request-id", b"x-process-time")
+                    if k.lower()
+                    not in (
+                        b"x-request-id",
+                        b"x-process-time",
+                        b"x-content-type-options",
+                        b"x-frame-options",
+                        b"referrer-policy",
+                    )
                 ]
                 headers_list.append((b"x-request-id", request_id.encode("latin1")))
                 headers_list.append((b"x-process-time", f"{process_time_ms:.2f}ms".encode("latin1")))
+                headers_list.append((b"x-content-type-options", b"nosniff"))
+                headers_list.append((b"x-frame-options", b"DENY"))
+                headers_list.append((b"referrer-policy", b"strict-origin-when-cross-origin"))
                 message["headers"] = headers_list
 
             await send(message)

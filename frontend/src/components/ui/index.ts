@@ -1,1 +1,1 @@
-﻿// Placeholder for frontend/src/components/ui/index.ts
+export * from '@/design-system/components';

@@ -1,1 +1,1 @@
-﻿// Placeholder for frontend/src/app/layouts/index.tsx
+export * from './AppShell';

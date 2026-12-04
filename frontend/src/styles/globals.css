@@ -1,1 +1,48 @@
-﻿// Placeholder for frontend/src/styles/globals.css
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --sat: env(safe-area-inset-top, 0px);
+    --sar: env(safe-area-inset-right, 0px);
+    --sab: env(safe-area-inset-bottom, 0px);
+    --sal: env(safe-area-inset-left, 0px);
+
+    /* Light Mode Institutional Surface Tokens */
+    --bg-canvas: #F7F8F5;
+    --bg-surface: #FFFFFF;
+    --bg-muted: #E8EDE7;
+    --border-subtle: #DCE3DC;
+    --text-primary: #17251F;
+    --text-secondary: #4B5D54;
+
+    /* Department Adaptive Accent (overridden dynamically by ThemeProvider) */
+    --dept-accent: #064E3B;
+    --dept-accent-soft: rgba(6, 78, 59, 0.1);
+  }
+
+  .dark {
+    --bg-canvas: #0B1410;
+    --bg-surface: #111F19;
+    --bg-muted: #172B23;
+    --border-subtle: #233D32;
+    --text-primary: #F2F6F3;
+    --text-secondary: #A6BEB2;
+  }
+
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    padding-top: var(--sat);
+    padding-bottom: var(--sab);
+    padding-left: var(--sal);
+    padding-right: var(--sar);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}

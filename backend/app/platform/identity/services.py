@@ -234,6 +234,21 @@ class UserIdentityService:
             metadata_json={"previous_status": old_status, "new_status": new_status},
         )
         self.session.add(event)
+
+        # Stage 4.5 Cache Invalidation Hook: bump user's authoritative authz_version & emit outbox event
+        if old_status != new_status:
+            from app.platform.access_control.models import AccessControlOutbox
+            user.authz_version = getattr(user, "authz_version", 1) + 1
+            self.session.add(
+                AccessControlOutbox(
+                    event_type="USER_STATUS_CHANGED",
+                    aggregate_type="USER",
+                    aggregate_id=user.id,
+                    authoritative_version=user.authz_version,
+                    payload={"previous_status": old_status, "new_status": new_status},
+                )
+            )
+
         await self.session.flush()
         return user
 

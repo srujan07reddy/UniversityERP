@@ -10,8 +10,24 @@ from app.core.config import settings
 from app.database.base import Base
 import app.platform.organization.models  # noqa: F401
 import app.platform.identity.models  # noqa: F401
+import app.platform.access_control.models  # noqa: F401
 import app.domains.students.models  # noqa: F401
 import app.domains.staff.models  # noqa: F401
+import app.platform.audit.models  # noqa: F401
+import app.platform.notifications.models  # noqa: F401
+import app.platform.workflows.models  # noqa: F401
+import app.domains.academics.models  # noqa: F401
+import app.domains.attendance.models  # noqa: F401
+import app.domains.examinations.models  # noqa: F401
+import app.domains.finance.models  # noqa: F401
+import app.domains.placements.models  # noqa: F401
+import app.domains.research.models  # noqa: F401
+import app.domains.mentorship.models  # noqa: F401
+import app.domains.wellbeing.models  # noqa: F401
+import app.domains.hostel.models  # noqa: F401
+import app.domains.transport.models  # noqa: F401
+import app.domains.library.models  # noqa: F401
+import app.domains.communications.models  # noqa: F401
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.

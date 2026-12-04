@@ -31,6 +31,7 @@ class User(AuditBaseModel):
     email_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     phone_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     mfa_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    authz_version: Mapped[int] = mapped_column(Integer, default=1, server_default="1", nullable=False)
 
     # Security & Brute-force lockout protection
     failed_login_attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
