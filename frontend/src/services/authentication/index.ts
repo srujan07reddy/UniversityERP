@@ -1,4 +1,4 @@
-import { apiRequest, tokenStorage } from '@/services/api';
+import { ApiClientError, apiRequest, tokenStorage } from '@/services/api';
 import type {
   IdentityFootprintResponse,
   TokenResponse,
@@ -12,6 +12,16 @@ export interface LoginCredentials {
   username_or_email: string;
   password: string;
   device_info?: string;
+}
+
+export interface StudentDirectoryEntry {
+  id: string;
+  admission_number: string;
+  register_number?: string | null;
+  first_name: string;
+  last_name: string;
+  department_id?: string | null;
+  student_status?: string;
 }
 
 export const authService = {
@@ -80,16 +90,271 @@ export const authService = {
     return res.data;
   },
 
-  async assignRole(payload: {
-    user_id: string;
-    role_id: string;
-    scope_type: string;
-    assignment_reason: string;
+  async listStaff(): Promise<
+    Array<{
+      id: string;
+      user_id?: string | null;
+      employee_code: string;
+      first_name: string;
+      last_name: string;
+      designation?: string | null;
+      staff_type: string;
+    }>
+  > {
+    const res = await apiRequest<
+      Array<{
+        id: string;
+        user_id?: string | null;
+        employee_code: string;
+        first_name: string;
+        last_name: string;
+        designation?: string | null;
+        staff_type: string;
+      }>
+    >('/staff?page_size=100');
+    return Array.isArray(res.data) ? res.data : [];
+  },
+
+  async listAssignments(): Promise<
+    Array<{
+      id: string;
+      user_id: string;
+      role_id: string;
+      status: string;
+      role_code?: string | null;
+      role?: { code: string; name: string } | null;
+      scope_type?: string;
+      scope_unit_id?: string | null;
+    }>
+  > {
+    const res = await apiRequest<
+      Array<{
+        id: string;
+        user_id: string;
+        role_id: string;
+        status: string;
+        role_code?: string | null;
+        role?: { code: string; name: string } | null;
+        scope_type?: string;
+        scope_unit_id?: string | null;
+      }>
+    >('/access-control/assignments?status=ACTIVE');
+    return res.data;
+  },
+
+  async listUniversities(): Promise<Array<{ id: string; code: string; name: string }>> {
+    const res = await apiRequest<Array<{ id: string; code: string; name: string }>>(
+      '/organization/universities'
+    );
+    return Array.isArray(res.data) ? res.data : [];
+  },
+
+  async createSchool(payload: {
+    university_id: string;
+    code: string;
+    name: string;
+    unit_type: 'SCHOOL';
   }): Promise<unknown> {
-    const res = await apiRequest<unknown>('/access-control/assignments', {
+    const res = await apiRequest<unknown>('/organization/units', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
     return res.data;
+  },
+
+  async deleteSchool(schoolId: string): Promise<void> {
+    await apiRequest<unknown>(`/organization/units/${encodeURIComponent(schoolId)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  async assignRole(payload: {
+    user_id: string;
+    role_id: string;
+    scope_type: string;
+    scope_unit_id?: string;
+    assignment_reason: string;
+    replace_assignment_ids?: string[];
+    allow_sod_override?: boolean;
+    sod_override_reason?: string;
+  }): Promise<unknown> {
+    try {
+      const res = await apiRequest<unknown>('/access-control/assignments', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      return res.data;
+    } catch (err) {
+      if (err instanceof ApiClientError && err.status === 409 && err.errorCode === 'DUPLICATE_ROLE_ASSIGNMENT') {
+        return { already_assigned: true };
+      }
+      throw err;
+    }
+  },
+
+  async listOrgUnits(universityId?: string): Promise<
+    Array<{
+      id: string;
+      code: string;
+      name: string;
+      unit_type: string;
+      status?: string;
+      parent_unit_id?: string | null;
+    }>
+  > {
+    const query = universityId ? `?university_id=${encodeURIComponent(universityId)}&limit=100` : '';
+    const res = await apiRequest<
+      Array<{
+        id: string;
+        code: string;
+        name: string;
+        unit_type: string;
+        status?: string;
+        parent_unit_id?: string | null;
+      }>
+    >(`/organization/units${query}`);
+    return Array.isArray(res.data)
+      ? res.data.filter((unit) => !unit.status || unit.status.toLowerCase() === 'active')
+      : [];
+  },
+
+  async listStudents(options: { page?: number; pageSize?: number; search?: string } = {}): Promise<StudentDirectoryEntry[]> {
+    const params = new URLSearchParams({
+      page: String(options.page ?? 1),
+      page_size: String(options.pageSize ?? 100),
+    });
+    if (options.search?.trim()) params.set('search', options.search.trim());
+    const res = await apiRequest<StudentDirectoryEntry[]>(`/students?${params.toString()}`);
+    return Array.isArray(res.data) ? res.data : [];
+  },
+
+  async requestCrossSchoolAffiliation(
+    staffId: string,
+    payload: {
+      department_id: string;
+      affiliation_type: 'SECONDARY' | 'VISITING';
+      remarks: string;
+    }
+  ): Promise<unknown> {
+    const res = await apiRequest<unknown>(`/staff/${staffId}/affiliations`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    return res.data;
+  },
+
+  async createStaff(payload: {
+    staff_id: string;
+    first_name: string;
+    last_name: string;
+    date_of_birth: string;
+    gender: string;
+    institutional_email?: string;
+    phone_number?: string;
+    staff_type: string;
+    designation: string;
+    department_id: string;
+    date_of_joining: string;
+    login_password?: string;
+  }): Promise<unknown> {
+    const { login_password, ...staffPayload } = payload;
+    const staffRes = await apiRequest<{ id: string }>('/staff', {
+      method: 'POST',
+      body: JSON.stringify(staffPayload),
+    });
+    const createdStaff = staffRes.data;
+
+    if (payload.institutional_email && createdStaff?.id) {
+      const username = payload.staff_id.toLowerCase().replace(/[^a-z0-9_]/g, '_');
+      const userType = payload.designation.toLowerCase().includes('dean') ? 'FACULTY' : 'STAFF';
+      try {
+        const userRes = await apiRequest<{ id: string }>('/identity/users?auto_activate=true', {
+          method: 'POST',
+          body: JSON.stringify({
+            username,
+            email: payload.institutional_email,
+            password: login_password || 'TestPass123!',
+            user_type: userType,
+            first_name: payload.first_name,
+            last_name: payload.last_name,
+          }),
+        });
+        if (userRes.data?.id) {
+          await apiRequest<unknown>('/identity/relationships/link-staff', {
+            method: 'POST',
+            body: JSON.stringify({
+              user_id: userRes.data.id,
+              staff_id: createdStaff.id,
+            }),
+          });
+        }
+      } catch (err) {
+        if (!(err instanceof ApiClientError && err.status === 409)) {
+          throw err;
+        }
+      }
+    }
+    return createdStaff;
+  },
+
+  async updateStaff(
+    staffId: string,
+    payload: {
+      first_name?: string;
+      last_name?: string;
+      institutional_email?: string;
+      phone_number?: string;
+      designation?: string;
+      department_id?: string;
+    }
+  ): Promise<unknown> {
+    const { designation, department_id, ...profileFields } = payload;
+    let lastRes: unknown = null;
+    if (Object.values(profileFields).some((v) => v !== undefined)) {
+      const res = await apiRequest<unknown>(`/staff/${staffId}`, {
+        method: 'PATCH',
+        body: JSON.stringify(profileFields),
+      });
+      lastRes = res.data;
+    }
+    if (designation) {
+      const res = await apiRequest<unknown>(`/staff/${staffId}/designation`, {
+        method: 'POST',
+        body: JSON.stringify({ new_designation: designation, reason: 'Updated via Directory' }),
+      });
+      lastRes = res.data;
+    }
+    if (department_id) {
+      const res = await apiRequest<unknown>(`/staff/${staffId}/transfer`, {
+        method: 'POST',
+        body: JSON.stringify({
+          new_department_id: department_id,
+          new_school_id: department_id,
+          reason: 'Updated via Directory',
+        }),
+      });
+      lastRes = res.data;
+    }
+    return lastRes;
+  },
+
+  async deleteStaff(staffId: string): Promise<void> {
+    await apiRequest<unknown>(`/staff/${staffId}/status`, {
+      method: 'POST',
+      body: JSON.stringify({
+        new_status: 'TERMINATED',
+        reason: 'Removed via Staff & Student Directory',
+      }),
+    });
+  },
+
+  async activateStaff(staffId: string): Promise<void> {
+    await apiRequest<unknown>(`/staff/${staffId}/status`, {
+      method: 'POST',
+      body: JSON.stringify({
+        new_status: 'ACTIVE',
+        reason: 'Re-imported via Bulk CSV',
+      }),
+    });
   },
 };

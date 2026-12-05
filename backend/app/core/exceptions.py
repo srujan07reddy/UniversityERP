@@ -73,10 +73,15 @@ class AuthenticationException(BaseAppException):
 
 class AuthorizationException(BaseAppException):
     """Raised when the authenticated principal lacks required RBAC permissions or scope."""
-    def __init__(self, message: str = "Permission denied for this institutional resource", details: Optional[List[Any]] = None):
+    def __init__(
+        self,
+        message: str = "Permission denied for this institutional resource",
+        details: Optional[List[Any]] = None,
+        code: str = "PERMISSION_DENIED",
+    ):
         super().__init__(
             message=message,
-            code="PERMISSION_DENIED",
+            code=code,
             status_code=status.HTTP_403_FORBIDDEN,
             details=details,
         )
@@ -212,12 +217,27 @@ def setup_exception_handlers(app: FastAPI) -> None:
     async def integrity_error_handler(request: Request, exc: IntegrityError) -> JSONResponse:
         req_id = get_request_id(request)
         logger.error(f"[{req_id}] Database integrity constraint violation: {exc}")
-        # Never leak raw DB constraint or table internals to the client
+
+        constraint_name = ""
+        orig = getattr(exc, "orig", None)
+        diag = getattr(orig, "diag", None)
+        if diag is not None:
+            constraint_name = str(getattr(diag, "constraint_name", "") or "")
+
+        messages = {
+            "assigned_by_id": "The assigning administrator account could not be resolved. Refresh the session and try again.",
+            "user_id": "The target user no longer exists or is not valid. Refresh the page and try again.",
+            "role_id": "The selected role no longer exists or is not valid. Refresh the page and try again.",
+            "scope_unit_id": "The selected organizational scope no longer exists. Refresh the page and try again.",
+        }
+        message = next((text for column, text in messages.items() if column in constraint_name),
+                       "A data constraint conflict occurred. Refresh the page and try again.")
+
         content = ErrorResponse(
             success=False,
             error=ErrorDetail(
-                code="RESOURCE_CONFLICT",
-                message="A data constraint conflict occurred (e.g., duplicate record or invalid reference).",
+                code="DATA_CONSTRAINT_CONFLICT",
+                message=message,
                 details=[],
             ),
             request_id=req_id,

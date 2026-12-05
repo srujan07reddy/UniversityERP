@@ -22,6 +22,7 @@ from app.domains.hostel.router import router as hostel_router
 from app.domains.transport.router import router as transport_router
 from app.domains.library.router import router as library_router
 from app.domains.communications.router import router as communications_router
+from app.domains.staff.leave_router import router as staff_leave_router
 
 api_v1_router = APIRouter()
 
@@ -37,6 +38,7 @@ api_v1_router.include_router(notifications_router)
 api_v1_router.include_router(workflows_router)
 api_v1_router.include_router(students_router)
 api_v1_router.include_router(staff_router)
+api_v1_router.include_router(staff_leave_router)
 api_v1_router.include_router(academics_router)
 api_v1_router.include_router(attendance_router)
 api_v1_router.include_router(examinations_router)

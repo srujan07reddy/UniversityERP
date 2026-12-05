@@ -12,6 +12,7 @@ from app.domains.academics.schemas import (
     CourseOfferingResponse,
     TimetableSlotCreate,
     TimetableSlotResponse,
+    TimetableSlotUpdate,
 )
 from app.domains.academics.services import AcademicsService
 from app.platform.access_control.enforcement import AuthorizationContext, require_permission
@@ -132,12 +133,70 @@ async def add_timetable_slot(
     authz: AuthorizationContext = Depends(require_permission("academic:timetable:manage")),
     service: AcademicsService = Depends(get_academics_service),
 ) -> APIResponse[TimetableSlotResponse]:
-    slot = await service.add_timetable_slot(data, actor_id=authz.subject_id)
+    slot = await service.add_timetable_slot(
+        data,
+        actor_id=authz.subject_id,
+        scope_filter=authz.scope_filter,
+    )
     await service.session.commit()
     return APIResponse(
         success=True,
         data=slot,
         message="Timetable slot scheduled cleanly.",
+        request_id=request.headers.get("X-Request-ID") or get_correlation_id(),
+    )
+
+
+@router.put(
+    "/timetable-slots/{slot_id}",
+    response_model=APIResponse[TimetableSlotResponse],
+    status_code=status.HTTP_200_OK,
+    summary="Update Conflict-Checked Timetable Slot",
+)
+async def update_timetable_slot(
+    slot_id: uuid.UUID,
+    data: TimetableSlotUpdate,
+    request: Request,
+    authz: AuthorizationContext = Depends(require_permission("academic:timetable:manage")),
+    service: AcademicsService = Depends(get_academics_service),
+) -> APIResponse[TimetableSlotResponse]:
+    slot = await service.update_timetable_slot(
+        slot_id,
+        data,
+        actor_id=authz.subject_id,
+        scope_filter=authz.scope_filter,
+    )
+    await service.session.commit()
+    return APIResponse(
+        success=True,
+        data=slot,
+        message="Timetable slot updated successfully.",
+        request_id=request.headers.get("X-Request-ID") or get_correlation_id(),
+    )
+
+
+@router.delete(
+    "/timetable-slots/{slot_id}",
+    response_model=APIResponse[TimetableSlotResponse],
+    status_code=status.HTTP_200_OK,
+    summary="Delete Timetable Slot",
+)
+async def delete_timetable_slot(
+    slot_id: uuid.UUID,
+    request: Request,
+    authz: AuthorizationContext = Depends(require_permission("academic:timetable:manage")),
+    service: AcademicsService = Depends(get_academics_service),
+) -> APIResponse[TimetableSlotResponse]:
+    slot = await service.delete_timetable_slot(
+        slot_id,
+        actor_id=authz.subject_id,
+        scope_filter=authz.scope_filter,
+    )
+    await service.session.commit()
+    return APIResponse(
+        success=True,
+        data=slot,
+        message="Timetable slot deleted successfully.",
         request_id=request.headers.get("X-Request-ID") or get_correlation_id(),
     )
 
@@ -152,11 +211,13 @@ async def list_timetable_slots(
     request: Request,
     course_offering_id: Optional[uuid.UUID] = Query(None),
     semester_id: Optional[uuid.UUID] = Query(None),
-    _authz: AuthorizationContext = Depends(require_permission("academic:timetable:read")),
+    authz: AuthorizationContext = Depends(require_permission("academic:timetable:read")),
     service: AcademicsService = Depends(get_academics_service),
 ) -> APIResponse[List[TimetableSlotResponse]]:
     slots = await service.list_timetable_slots(
-        course_offering_id=course_offering_id, semester_id=semester_id
+        course_offering_id=course_offering_id,
+        semester_id=semester_id,
+        scope_filter=authz.scope_filter,
     )
     return APIResponse(
         success=True,

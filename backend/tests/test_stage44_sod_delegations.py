@@ -8,7 +8,7 @@ from app.core.security import get_password_hash
 from app.database.session import get_db_session
 from app.main import app
 from app.platform.access_control.contracts import ResourceContextFact, pip_resolver_registry
-from app.platform.access_control.models import AccessControlOutbox, Delegation, Role, SoDConflictRule
+from app.platform.access_control.models import AccessControlOutbox, Delegation, Role, SoDConflictRule, UserRoleAssignment
 from app.platform.access_control.pap_service import PolicyAdministrationService
 from app.platform.access_control.pdp import AuthorizationRequest, PolicyDecisionPoint
 from app.platform.access_control.schemas import (
@@ -21,6 +21,7 @@ from app.platform.access_control.schemas import (
 )
 from app.platform.access_control.seed import seed_access_control
 from app.platform.access_control.services import RoleAssignmentService, RoleService, ScopeResolverService
+from app.platform.identity.dependencies import get_current_user
 from app.platform.identity.models import User
 from app.platform.organization.models import OrganizationalUnit, University
 
@@ -97,7 +98,7 @@ async def _setup_stage44_fixture(session):
 
 
 @pytest.mark.asyncio
-async def test_sod_matrix_blocks_toxic_assignments_and_role_mutations():
+async def test_sod_matrix_blocks_toxic_assignments_and_role_mutations(monkeypatch):
     """
     Verify:
     1. Canonical SoD rules seeded idempotently.
@@ -126,9 +127,50 @@ async def test_sod_matrix_blocks_toxic_assignments_and_role_mutations():
             ),
             actor_id=fx["admin"].id,
         )
+        peer_faculty_assignment = await assign_svc.assign_role(
+            UserRoleAssignmentCreate(
+                user_id=fx["peer"].id,
+                role_id=fx["roles"]["FACULTY"].id,
+                scope_type="DEPARTMENT",
+                scope_unit_id=fx["dept_cse"].id,
+            ),
+            actor_id=fx["admin"].id,
+        )
+        replaced_assignment = await assign_svc.assign_role(
+            UserRoleAssignmentCreate(
+                user_id=fx["peer"].id,
+                role_id=fx["roles"]["HOD"].id,
+                scope_type="DEPARTMENT",
+                scope_unit_id=fx["dept_cse"].id,
+                replace_assignment_ids=[peer_faculty_assignment.id],
+            ),
+            actor_id=fx["admin"].id,
+        )
+        assert replaced_assignment.role_code == "HOD"
+        peer_active_roles = await assign_svc.list_assignments(
+            user_id=fx["peer"].id,
+            status_filter="ACTIVE",
+            scope_type="DEPARTMENT",
+        )
+        assert [assignment.role_code for assignment in peer_active_roles] == ["HOD"]
+
+        system_admin_role = (
+            await session.execute(select(Role).where(Role.code == "SYSTEM_ADMIN"))
+        ).scalars().first()
+        session.add(
+            UserRoleAssignment(
+                user_id=fx["admin"].id,
+                role_id=system_admin_role.id,
+                scope_type="UNIVERSITY",
+                valid_from=datetime.now(timezone.utc),
+                status="ACTIVE",
+                assigned_by_id=fx["faculty"].id,
+            )
+        )
         await session.commit()
 
     transport = httpx.ASGITransport(app=app)
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: fx["admin"])
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         # Attempt to assign HOD (has exam:marks:verify) to same faculty at CSE -> 409 SOD_CONFLICT_DETECTED
         res_conflict = await client.post(
@@ -169,6 +211,20 @@ async def test_sod_matrix_blocks_toxic_assignments_and_role_mutations():
             },
         )
         assert res_ece_ok.status_code == 201
+
+        res_override = await client.post(
+            "/api/v1/access-control/assignments",
+            headers={"X-Actor-ID": str(fx["admin"].id)},
+            json={
+                "user_id": str(fx["faculty"].id),
+                "role_id": str(fx["roles"]["HOD"].id),
+                "scope_type": "DEPARTMENT",
+                "scope_unit_id": str(fx["dept_cse"].id),
+                "allow_sod_override": True,
+                "sod_override_reason": "Approved by university exam governance",
+            },
+        )
+        assert res_override.status_code == 201
 
         # Create custom Cashier role with finance:fee:collect, assign to cashier, then try mutating role to add finance:fee:refund -> 409
         async with get_db_session() as s2:

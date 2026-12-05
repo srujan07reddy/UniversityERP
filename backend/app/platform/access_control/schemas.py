@@ -132,6 +132,16 @@ class UserRoleAssignmentCreate(BaseModel):
     valid_from: Optional[datetime] = Field(None, description="Start date/time for role validity (defaults to now)")
     valid_to: Optional[datetime] = Field(None, description="Expiration date/time for time-bound role validity")
     assignment_reason: Optional[str] = Field(None, min_length=3, description="Institutional justification for role grant")
+    replace_assignment_ids: List[uuid.UUID] = Field(
+        default_factory=list,
+        description="Active directory-managed assignments for this user to replace during a role update",
+    )
+    allow_sod_override: bool = Field(False, description="Allow an authorized administrator to override a SoD conflict")
+    sod_override_reason: Optional[str] = Field(
+        None,
+        min_length=5,
+        description="Required audit reason when overriding a Separation of Duties conflict",
+    )
 
     @model_validator(mode="after")
     def validate_scope_and_dates(self) -> "UserRoleAssignmentCreate":
@@ -145,6 +155,8 @@ class UserRoleAssignmentCreate(BaseModel):
         if self.valid_from and self.valid_to:
             if self.valid_to <= self.valid_from:
                 raise ValueError("valid_to must be chronologically after valid_from")
+        if self.allow_sod_override and not (self.sod_override_reason or "").strip():
+            raise ValueError("sod_override_reason is required when allow_sod_override is true")
         return self
 
 

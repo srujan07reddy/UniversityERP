@@ -257,6 +257,32 @@ class AccessControlAuditEvent:
         )
 
     @staticmethod
+    def sod_conflict_overridden(
+        actor_id: uuid.UUID,
+        user_id: uuid.UUID,
+        role_code: str,
+        scope_type: str,
+        scope_unit_id: Optional[uuid.UUID],
+        conflicts: List[str],
+        reason: str,
+    ) -> None:
+        logger.warning(
+            f"SECURITY_ALERT: Administrator {actor_id} overrode a SoD conflict for user {user_id} "
+            f"while assigning {role_code}. Reason: {reason}",
+            extra={
+                "event_type": "SOD_CONFLICT_OVERRIDDEN",
+                "actor_id": str(actor_id),
+                "user_id": str(user_id),
+                "role_code": role_code,
+                "scope_type": scope_type,
+                "scope_unit_id": str(scope_unit_id) if scope_unit_id else None,
+                "conflicts": conflicts,
+                "reason": reason,
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            },
+        )
+
+    @staticmethod
     def delegation_created(
         delegation_id: uuid.UUID,
         delegator_id: uuid.UUID,

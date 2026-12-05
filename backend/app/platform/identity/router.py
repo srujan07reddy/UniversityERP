@@ -4,6 +4,8 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, Header, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from pathlib import Path
+from app.core.config import settings
 from app.core.logging import get_correlation_id
 from app.database.dependencies import get_db
 from app.platform.identity.schemas import (
@@ -54,6 +56,16 @@ async def create_user(
 ) -> APIResponse[UserResponse]:
     user, activation_token = await service.create_user(data, auto_activate=auto_activate)
     await service.session.commit()
+
+    if settings.ENVIRONMENT == "development":
+        try:
+            cred_file = Path(__file__).resolve().parents[4] / "TEST_CREDENTIALS.md"
+            with cred_file.open("a", encoding="utf-8") as f:
+                f.write(
+                    f"\n- **User Created:** `{user.username}` | **Email:** `{user.email}` | **Temp Password:** `{data.password}`\n"
+                )
+        except Exception:
+            pass
 
     res = APIResponse(
         success=True,

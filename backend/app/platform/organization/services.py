@@ -1,5 +1,6 @@
 import uuid
 from typing import Any, List, Optional, Sequence
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ConflictException, NotFoundException, ValidationException
@@ -107,6 +108,56 @@ class OrganizationService:
         unit = await self.unit_repo.get_by_id(unit_id)
         if not unit:
             raise NotFoundException(f"Organizational unit with ID '{unit_id}' not found.")
+        return unit
+
+    async def deactivate_school(self, unit_id: uuid.UUID) -> OrganizationalUnit:
+        unit = await self.get_unit(unit_id)
+        if unit.unit_type != "SCHOOL":
+            raise ValidationException("Only schools can be deleted from the Schools page.")
+        if unit.status.lower() != "active":
+            return unit
+
+        unit_ids = {unit.id}
+        frontier = [unit.id]
+        while frontier:
+            children = (
+                await self.session.execute(
+                    select(OrganizationalUnit.id).where(OrganizationalUnit.parent_unit_id.in_(frontier))
+                )
+            ).scalars().all()
+            frontier = [child_id for child_id in children if child_id not in unit_ids]
+            unit_ids.update(frontier)
+
+        from app.platform.access_control.models import UserRoleAssignment
+
+        active_child_id = (
+            await self.session.execute(
+                select(OrganizationalUnit.id)
+                .where(
+                    OrganizationalUnit.id.in_(unit_ids - {unit.id}),
+                    func.lower(OrganizationalUnit.status) == "active",
+                )
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if active_child_id:
+            raise ConflictException("Deactivate or move this school's active departments before deleting the school.")
+
+        assignment_id = (
+            await self.session.execute(
+                select(UserRoleAssignment.id)
+                .where(
+                    UserRoleAssignment.scope_unit_id.in_(unit_ids),
+                    UserRoleAssignment.status == "ACTIVE",
+                )
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if assignment_id:
+            raise ConflictException("Revoke active role assignments for this school before deleting it.")
+
+        unit.status = "inactive"
+        await self.session.flush()
         return unit
 
     async def list_units(

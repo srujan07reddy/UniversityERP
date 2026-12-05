@@ -19,6 +19,10 @@ class TimetableSlotCreate(BaseModel):
         return self
 
 
+class TimetableSlotUpdate(TimetableSlotCreate):
+    pass
+
+
 class TimetableSlotResponse(BaseModel):
     id: uuid.UUID
     course_offering_id: uuid.UUID

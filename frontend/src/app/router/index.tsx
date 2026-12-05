@@ -3,13 +3,16 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { RequireAuth } from '@/app/guards/RouteGuard';
 import { AppShell } from '@/app/layouts';
 import { LoginPage } from '@/features/authentication/LoginPage';
+import { LeavePage } from '@/workspaces/LeavePage';
 import { AcademicsPage } from '@/workspaces/AcademicsPage';
 import { AnalyticsPage } from '@/workspaces/AnalyticsPage';
 import { AttendancePage } from '@/workspaces/AttendancePage';
 import { CampusOpsPage } from '@/workspaces/CampusOpsPage';
 import { ExaminationsPage } from '@/workspaces/ExaminationsPage';
 import { FinancePage } from '@/workspaces/FinancePage';
+import { DirectoryPage } from '@/workspaces/DirectoryPage';
 import { IdentityProfilePage } from '@/workspaces/IdentityProfilePage';
+import { SchoolsPage } from '@/workspaces/SchoolsPage';
 import { NotificationsPage } from '@/workspaces/NotificationsPage';
 import { PlacementsPage } from '@/workspaces/PlacementsPage';
 import { ResearchPage } from '@/workspaces/ResearchPage';
@@ -41,6 +44,9 @@ export const AppRouter: React.FC = () => {
           <Route path="workflows" element={<WorkflowInboxPage />} />
           <Route path="notifications" element={<NotificationsPage />} />
           <Route path="identity" element={<IdentityProfilePage />} />
+          <Route path="directory" element={<DirectoryPage />} />
+          <Route path="schools" element={<SchoolsPage />} />
+          <Route path="leave" element={<LeavePage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

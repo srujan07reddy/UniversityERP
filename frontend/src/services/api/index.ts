@@ -1,4 +1,4 @@
-import type { APIErrorResponse, APIResponse, TokenResponse } from '@/types';
+import type { APIErrorDetail, APIErrorResponse, APIResponse, TokenResponse } from '@/types';
 
 const ACCESS_TOKEN_KEY = 'ju_erp_access_token';
 const REFRESH_TOKEN_KEY = 'ju_erp_refresh_token';
@@ -162,12 +162,17 @@ async function parseJsonResponse<T>(response: Response): Promise<APIResponse<T>>
   }
 
   if (!response.ok) {
-    const err = payload as Partial<APIErrorResponse> | null;
+    const err = payload as Partial<APIErrorResponse> & {
+      error_code?: string;
+      message?: string;
+      details?: APIErrorDetail[];
+    } | null;
+    const nestedError = err?.error;
     throw new ApiClientError(
-      err?.message || `HTTP ${response.status}: Request failed`,
+      nestedError?.message || err?.message || `HTTP ${response.status}: Request failed`,
       response.status,
-      err?.error_code || 'HTTP_ERROR',
-      err?.details,
+      nestedError?.code || err?.error_code || 'HTTP_ERROR',
+      nestedError?.details || err?.details,
       err?.request_id
     );
   }

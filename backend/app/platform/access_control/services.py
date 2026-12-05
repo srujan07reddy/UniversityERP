@@ -6,7 +6,7 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import ConflictException, NotFoundException
+from app.core.exceptions import AuthorizationException, ConflictException, NotFoundException
 from app.platform.access_control.events import AccessControlAuditEvent
 from app.platform.access_control.exceptions import (
     AccessControlException,
@@ -19,6 +19,7 @@ from app.platform.access_control.exceptions import (
     RoleDeletionRestrictedError,
     RoleNotFoundError,
     ScopeAccessDeniedError,
+    SoDConflictError,
     SelfPrivilegeEscalationError,
     SystemRoleProtectedError,
 )
@@ -504,6 +505,14 @@ class RoleAssignmentService:
         if not target_user:
             raise NotFoundException(f"User with ID '{data.user_id}' not found")
 
+        # The actor must be a real user even though a system fallback exists in the router.
+        actor_user = await self.session.get(User, actor_id)
+        if not actor_user:
+            raise AuthorizationException(
+                "The authenticated administrator account could not be resolved. Refresh the session and try again.",
+                code="ACTOR_NOT_FOUND",
+            )
+
         # Validate role exists and is ACTIVE
         role = await self.role_repo.get_by_id(data.role_id)
         if not role:
@@ -527,6 +536,8 @@ class RoleAssignmentService:
             unit = await self.session.get(OrganizationalUnit, data.scope_unit_id)
             if not unit:
                 raise InvalidScopeError(f"Organizational unit with ID '{data.scope_unit_id}' not found")
+            if unit.status.lower() != "active":
+                raise InvalidScopeError(f"Organizational unit '{unit.code}' is inactive and cannot receive assignments")
 
             # Validate unit type compatibility
             if data.scope_type == "SCHOOL" and unit.unit_type != "SCHOOL":
@@ -547,6 +558,36 @@ class RoleAssignmentService:
                     f"Scope unit '{unit.code}' is of type '{unit.unit_type}', expected a functional or administrative unit"
                 )
 
+        replaceable_role_codes = {"FACULTY", "HOD", "DEAN", "COE"}
+        for assignment_id in data.replace_assignment_ids:
+            previous = await self.assignment_repo.get_by_id(assignment_id)
+            if not previous:
+                raise RoleAssignmentNotFoundError(f"Role assignment with ID '{assignment_id}' not found")
+            if (
+                previous.user_id != data.user_id
+            ):
+                raise InvalidScopeError("Only role assignments belonging to the target user can be replaced")
+            if previous.status != "ACTIVE":
+                raise AccessControlException(
+                    "Only active role assignments can be replaced.",
+                    code="ROLE_ASSIGNMENT_NOT_ACTIVE",
+                    status_code=status.HTTP_409_CONFLICT,
+                )
+            previous_role_code = previous.role.code if previous.role else None
+            same_target_assignment = (
+                previous.role_id == data.role_id
+                and previous.scope_type == data.scope_type
+                and previous.scope_unit_id == data.scope_unit_id
+            )
+            if previous_role_code not in replaceable_role_codes or same_target_assignment:
+                raise InvalidScopeError("Only a different faculty, HOD, Dean, or COE role can be replaced")
+
+            await self.revoke_assignment(
+                assignment_id=assignment_id,
+                reason="Replaced by an updated role assignment",
+                actor_id=actor_id,
+            )
+
         # Check duplicate active assignment
         existing = await self.assignment_repo.get_active_assignment(
             user_id=data.user_id,
@@ -555,6 +596,8 @@ class RoleAssignmentService:
             scope_unit_id=data.scope_unit_id,
         )
         if existing:
+            if data.replace_assignment_ids:
+                return self._to_response(existing)
             raise DuplicateAssignmentError(
                 f"User already holds an active assignment for role '{role.code}' with {data.scope_type} scope"
             )
@@ -567,13 +610,37 @@ class RoleAssignmentService:
         ]
         if role_perm_codes:
             from app.platform.access_control.sod_delegation_service import SoDService
-            await SoDService(self.session).assert_no_sod_conflict(
-                user_id=data.user_id,
-                candidate_permissions=role_perm_codes,
-                scope_type=data.scope_type,
-                scope_unit_id=data.scope_unit_id,
-                context="ASSIGN_ROLE",
-            )
+            try:
+                await SoDService(self.session).assert_no_sod_conflict(
+                    user_id=data.user_id,
+                    candidate_permissions=role_perm_codes,
+                    scope_type=data.scope_type,
+                    scope_unit_id=data.scope_unit_id,
+                    context="ASSIGN_ROLE",
+                )
+            except SoDConflictError as exc:
+                if not data.allow_sod_override:
+                    raise
+
+                override_auth = await ScopeResolverService(self.session).is_authorized(
+                    actor_id,
+                    "access:role:manage",
+                )
+                if not override_auth.allowed:
+                    raise AuthorizationException(
+                        "Only an administrator with role-management authority may override a Separation of Duties conflict.",
+                        code="SOD_OVERRIDE_NOT_AUTHORIZED",
+                    ) from exc
+
+                AccessControlAuditEvent.sod_conflict_overridden(
+                    actor_id=actor_id,
+                    user_id=data.user_id,
+                    role_code=role.code,
+                    scope_type=data.scope_type,
+                    scope_unit_id=data.scope_unit_id,
+                    conflicts=[str(item) for item in (exc.details or [])],
+                    reason=data.sod_override_reason.strip(),
+                )
 
         valid_from = data.valid_from or datetime.now(timezone.utc)
         assignment = UserRoleAssignment(
@@ -586,7 +653,27 @@ class RoleAssignmentService:
             status="ACTIVE",
             assigned_by_id=actor_id,
         )
-        created = await self.assignment_repo.create(assignment)
+        try:
+            created = await self.assignment_repo.create(assignment)
+        except IntegrityError:
+            await self.session.rollback()
+
+            existing = await self.assignment_repo.get_active_assignment(
+                user_id=data.user_id,
+                role_id=data.role_id,
+                scope_type=data.scope_type,
+                scope_unit_id=data.scope_unit_id,
+            )
+            if existing:
+                raise DuplicateAssignmentError(
+                    f"User already holds an active assignment for role '{role.code}' with {data.scope_type} scope"
+                )
+
+            raise AccessControlException(
+                "Role assignment conflicted with an invalid or stale account, role, or organizational scope. Refresh the page and try again.",
+                code="ROLE_ASSIGNMENT_CONFLICT",
+                status_code=status.HTTP_409_CONFLICT,
+            )
 
         # Atomically increment user's authoritative authz_version & write transactional outbox (Stage 4.3)
         uav_res = await self.session.execute(

@@ -1,7 +1,7 @@
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Bell, CheckCircle2, Clock, Shield } from 'lucide-react';
+import { ArrowRight, Award, Bell, CheckCircle2, ClipboardCheck, Clock, ReceiptIndianRupee, Shield } from 'lucide-react';
 import { useAuth } from '@/app/providers/AuthContext';
 import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/design-system/components';
 import { notificationsService, workflowInboxService } from '@/services/notifications';
@@ -100,6 +100,69 @@ export const WorkspaceOverviewPage: React.FC = () => {
           </CardContent>
         </Card>
       </div>
+
+      {portalContext.workspaceRole === 'SYSTEM_ADMIN' && (
+        <section className="space-y-3" aria-labelledby="admin-oversight-heading">
+          <div>
+            <h3 id="admin-oversight-heading" className="text-base font-semibold text-[var(--text-primary)]">
+              Institutional Oversight
+            </h3>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Review attendance, published student results, and outstanding fee dues.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            <Link to="/attendance" className="group">
+              <Card className="h-full transition-colors group-hover:border-brand-emerald/50">
+                <CardContent className="flex items-start gap-3 p-4">
+                  <ClipboardCheck className="mt-0.5 h-5 w-5 shrink-0 text-brand-emerald dark:text-brand-gold" />
+                  <div>
+                    <p className="text-sm font-semibold text-[var(--text-primary)]">Student & Staff Attendance</p>
+                    <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                      Student compliance and recent biometric attendance punches.
+                    </p>
+                    <span className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-brand-emerald dark:text-brand-gold">
+                      Open attendance <ArrowRight className="h-3 w-3" />
+                    </span>
+                  </div>
+                </CardContent>
+              </Card>
+            </Link>
+            <Link to="/examinations" className="group">
+              <Card className="h-full transition-colors group-hover:border-brand-emerald/50">
+                <CardContent className="flex items-start gap-3 p-4">
+                  <Award className="mt-0.5 h-5 w-5 shrink-0 text-brand-emerald dark:text-brand-gold" />
+                  <div>
+                    <p className="text-sm font-semibold text-[var(--text-primary)]">Student Results</p>
+                    <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                      Look up published exam results by student.
+                    </p>
+                    <span className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-brand-emerald dark:text-brand-gold">
+                      Open results <ArrowRight className="h-3 w-3" />
+                    </span>
+                  </div>
+                </CardContent>
+              </Card>
+            </Link>
+            <Link to="/finance" className="group">
+              <Card className="h-full transition-colors group-hover:border-brand-emerald/50">
+                <CardContent className="flex items-start gap-3 p-4">
+                  <ReceiptIndianRupee className="mt-0.5 h-5 w-5 shrink-0 text-brand-emerald dark:text-brand-gold" />
+                  <div>
+                    <p className="text-sm font-semibold text-[var(--text-primary)]">Fee Dues</p>
+                    <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                      Review outstanding balances and overdue invoices.
+                    </p>
+                    <span className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-brand-emerald dark:text-brand-gold">
+                      Open fee ledger <ArrowRight className="h-3 w-3" />
+                    </span>
+                  </div>
+                </CardContent>
+              </Card>
+            </Link>
+          </div>
+        </section>
+      )}
 
       {/* Hierarchical Portal Template Widgets */}
       <div className="space-y-3">

@@ -13,9 +13,11 @@ export interface APIErrorDetail {
 
 export interface APIErrorResponse {
   success: false;
-  error_code: string;
-  message: string;
-  details?: APIErrorDetail[];
+  error: {
+    code: string;
+    message: string;
+    details?: APIErrorDetail[];
+  };
   request_id?: string | null;
 }
 
@@ -199,6 +201,41 @@ export interface TimetableSlotResponse {
   slot_type: string;
 }
 
+export interface TimetableSlotInput {
+  course_offering_id: string;
+  day_of_week: string;
+  start_time: string;
+  end_time: string;
+  room_code: string;
+  slot_type: string;
+}
+
+export interface StaffLeaveRequestResponse {
+  id: string;
+  staff_id: string;
+  staff_code: string;
+  staff_name: string;
+  department_id: string;
+  school_id?: string | null;
+  leave_type: string;
+  start_date: string;
+  end_date: string;
+  reason: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  decision_reason?: string | null;
+  reviewed_by_id?: string | null;
+  reviewed_at?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StaffLeaveRequestInput {
+  leave_type: string;
+  start_date: string;
+  end_date: string;
+  reason: string;
+}
+
 export interface CourseOfferingResponse {
   id: string;
   offering_code: string;
@@ -227,6 +264,19 @@ export interface StudentAttendanceSummaryResponse {
   attended_sessions: number;
   attendance_percentage: number;
   is_eligible_75: boolean;
+}
+
+export interface BiometricPunchLogResponse {
+  id: string;
+  device_code: string;
+  biometric_identifier: string;
+  punch_type: string;
+  punched_at: string;
+  matched_user_id?: string | null;
+  matched_staff_id?: string | null;
+  matched_student_id?: string | null;
+  sync_status: string;
+  idempotency_key: string;
 }
 
 export interface ExamScheduleResponse {

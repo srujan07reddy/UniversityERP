@@ -9,6 +9,7 @@ import {
   BookOpen,
   Briefcase,
   Building2,
+  CalendarDays,
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
@@ -37,10 +38,11 @@ interface NavItem {
   icon: React.FC<{ className?: string }>;
   badgeCount?: number;
   roles?: WorkspaceRoleKey[];
+  permissions?: string[];
 }
 
 export const AppShell: React.FC = () => {
-  const { user, portalContext, switchWorkspace, logout } = useAuth();
+  const { user, portalContext, switchWorkspace, logout, hasPermission } = useAuth();
   const { mode, toggleMode, departmentTheme } = useTheme();
   const location = useLocation();
   const [railCollapsed, setRailCollapsed] = useState(false);
@@ -69,19 +71,19 @@ export const AppShell: React.FC = () => {
       to: '/attendance',
       label: 'Attendance',
       icon: ClipboardCheck,
-      roles: ['EXECUTIVE', 'DEAN', 'HOD', 'FACULTY', 'STUDENT'],
+      roles: ['SYSTEM_ADMIN', 'EXECUTIVE', 'DEAN', 'HOD', 'FACULTY', 'STUDENT'],
     },
     {
       to: '/examinations',
       label: 'Exams',
       icon: Award,
-      roles: ['EXECUTIVE', 'DEAN', 'HOD', 'FACULTY', 'COE', 'STUDENT'],
+      roles: ['SYSTEM_ADMIN', 'EXECUTIVE', 'DEAN', 'HOD', 'FACULTY', 'COE', 'STUDENT'],
     },
     {
       to: '/finance',
       label: 'Finance',
       icon: ReceiptIndianRupee,
-      roles: ['EXECUTIVE', 'FINANCE', 'STUDENT'],
+      roles: ['SYSTEM_ADMIN', 'EXECUTIVE', 'FINANCE', 'STUDENT'],
     },
     {
       to: '/placements',
@@ -116,11 +118,25 @@ export const AppShell: React.FC = () => {
     },
     { to: '/notifications', label: 'Inbox', icon: Bell, badgeCount: unreadNotifications.length },
     { to: '/identity', label: 'Identity & RBAC', icon: ShieldCheck },
+    { to: '/schools', label: 'Schools', icon: Building2, roles: ['SYSTEM_ADMIN', 'EXECUTIVE'] },
+    { to: '/directory', label: 'Staff & Students', icon: UserCheck, roles: ['SYSTEM_ADMIN', 'EXECUTIVE', 'DEAN', 'HOD'] },
+    {
+      to: '/leave',
+      label: 'Staff Leave',
+      icon: CalendarDays,
+      permissions: ['staff:leave:request', 'staff:leave:read'],
+    },
   ];
 
   const navItems = allNavItems.filter(
-    (item) => !item.roles || item.roles.includes(portalContext.workspaceRole)
+    (item) =>
+      (!item.roles || item.roles.includes(portalContext.workspaceRole)) &&
+      (!item.permissions || item.permissions.some(hasPermission))
   );
+  const leaveNavItem = navItems.find((item) => item.to === '/leave');
+  const mobileNavItems = leaveNavItem
+    ? [...navItems.filter((item) => item.to !== '/leave').slice(0, 4), leaveNavItem]
+    : navItems.slice(0, 5);
 
   const displayName =
     user?.profile?.display_name ||
@@ -160,7 +176,7 @@ export const AppShell: React.FC = () => {
           </button>
         </div>
 
-        <nav className="flex-1 space-y-1.5 px-3 py-4" aria-label="Main navigation">
+        <nav className="min-h-0 flex-1 space-y-1.5 overflow-y-auto px-3 py-4" aria-label="Main navigation">
           {navItems.map((item) => {
             const Icon = item.icon;
             return (
@@ -201,13 +217,13 @@ export const AppShell: React.FC = () => {
           })}
         </nav>
 
-        <div className="border-t border-white/10 p-3">
+        <div className="shrink-0 border-t border-white/10 p-3">
           <div className="flex items-center gap-2.5 rounded-xl bg-white/5 p-2.5">
             <UserCheck className="h-4 w-4 shrink-0 text-brand-gold" />
             {!railCollapsed && (
               <div className="min-w-0 flex-1">
                 <p className="truncate text-xs font-semibold text-white">{displayName}</p>
-                <p className="truncate text-[10px] text-emerald-100/75">{user?.email}</p>
+                <p className="truncate text-[10px] text-emerald-50/90">{user?.email}</p>
               </div>
             )}
           </div>
@@ -300,7 +316,7 @@ export const AppShell: React.FC = () => {
         aria-label="Mobile navigation"
         className="fixed bottom-0 left-0 right-0 z-40 flex items-center justify-around overflow-x-auto border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 px-2 pb-[calc(env(safe-area-inset-bottom,0px)+0.35rem)] pt-2 backdrop-blur-md md:hidden"
       >
-        {navItems.slice(0, 5).map((item) => {
+        {mobileNavItems.map((item) => {
           const Icon = item.icon;
           return (
             <NavLink

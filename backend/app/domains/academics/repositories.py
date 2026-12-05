@@ -78,16 +78,31 @@ class AcademicsRepository:
         )
         return list((await self.session.execute(stmt)).scalars().all())
 
+    async def get_timetable_slot_by_id(self, slot_id: uuid.UUID) -> Optional[TimetableSlot]:
+        stmt = (
+            select(TimetableSlot)
+            .options(selectinload(TimetableSlot.offering))
+            .where(TimetableSlot.id == slot_id)
+        )
+        return (await self.session.execute(stmt)).scalars().first()
+
     async def list_timetable_slots(
         self,
         *,
         course_offering_id: Optional[uuid.UUID] = None,
         semester_id: Optional[uuid.UUID] = None,
+        stmt_modifier=None,
     ) -> List[TimetableSlot]:
-        stmt = select(TimetableSlot).join(CourseOffering, TimetableSlot.course_offering_id == CourseOffering.id)
+        stmt = (
+            select(TimetableSlot)
+            .join(CourseOffering, TimetableSlot.course_offering_id == CourseOffering.id)
+            .options(selectinload(TimetableSlot.offering))
+        )
         if course_offering_id:
             stmt = stmt.where(TimetableSlot.course_offering_id == course_offering_id)
         if semester_id:
             stmt = stmt.where(CourseOffering.semester_id == semester_id)
+        if stmt_modifier is not None:
+            stmt = stmt_modifier(stmt)
         stmt = stmt.order_by(TimetableSlot.day_of_week.asc(), TimetableSlot.start_time.asc())
         return list((await self.session.execute(stmt)).scalars().all())

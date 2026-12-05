@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.logging import get_correlation_id
 from app.database.dependencies import get_db
+from app.platform.access_control.enforcement import AuthorizationContext, require_permission
 from app.platform.organization.schemas import (
     AcademicBatchCreate,
     AcademicBatchResponse,
@@ -161,6 +162,28 @@ async def get_unit(
     return APIResponse(
         success=True,
         data=OrganizationalUnitResponse.model_validate(unit),
+        request_id=request.headers.get("X-Request-ID") or get_correlation_id(),
+    )
+
+
+@router.delete(
+    "/units/{unit_id}",
+    response_model=APIResponse[OrganizationalUnitResponse],
+    status_code=status.HTTP_200_OK,
+    summary="Deactivate an Organizational School",
+)
+async def deactivate_school(
+    unit_id: uuid.UUID,
+    request: Request,
+    _authz: AuthorizationContext = Depends(require_permission("org:unit:update")),
+    service: OrganizationService = Depends(get_org_service),
+) -> APIResponse[OrganizationalUnitResponse]:
+    unit = await service.deactivate_school(unit_id)
+    await service.session.commit()
+    return APIResponse(
+        success=True,
+        data=OrganizationalUnitResponse.model_validate(unit),
+        message="School deactivated successfully. Historical records are retained.",
         request_id=request.headers.get("X-Request-ID") or get_correlation_id(),
     )
 

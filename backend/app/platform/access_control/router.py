@@ -4,6 +4,8 @@ from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AuthorizationException
+from pathlib import Path
+from app.core.config import settings
 from app.core.logging import get_correlation_id
 from app.database.dependencies import get_db
 from app.platform.access_control.cache import authz_cache_manager
@@ -383,11 +385,22 @@ async def delete_role(
 async def assign_role(
     data: UserRoleAssignmentCreate,
     request: Request,
+    current_user: User = Depends(get_current_user),
     service: RoleAssignmentService = Depends(get_role_assignment_service),
 ) -> APIResponse[UserRoleAssignmentResponse]:
-    actor_id = get_current_actor_id(request)
-    assignment = await service.assign_role(data, actor_id=actor_id)
+    assignment = await service.assign_role(data, actor_id=current_user.id)
     await service.session.commit()
+
+    if settings.ENVIRONMENT == "development":
+        try:
+            cred_file = Path(__file__).resolve().parents[4] / "TEST_CREDENTIALS.md"
+            role_label = assignment.role.code if getattr(assignment, "role", None) else str(data.role_id)
+            with cred_file.open("a", encoding="utf-8") as f:
+                f.write(
+                    f"- **Role Assigned:** `{role_label}` → User `{data.user_id}` (Scope: `{data.scope_type}`)\n"
+                )
+        except Exception:
+            pass
     return APIResponse(
         success=True,
         data=assignment,

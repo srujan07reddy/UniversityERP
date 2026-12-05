@@ -5,6 +5,7 @@ import type {
   CourseOfferingResponse,
   ExamMarkResponse,
   ExamScheduleResponse,
+  BiometricPunchLogResponse,
   ExecutiveKPIDashboardResponse,
   HostelRoomResponse,
   LibraryBookResponse,
@@ -12,6 +13,9 @@ import type {
   ResearchProjectResponse,
   StudentAttendanceSummaryResponse,
   StudentFeeInvoiceResponse,
+  StaffLeaveRequestInput,
+  StaffLeaveRequestResponse,
+  TimetableSlotInput,
   TimetableSlotResponse,
   TransportRouteResponse,
 } from '@/types';
@@ -32,8 +36,80 @@ export const coreErpService = {
     return res.data;
   },
 
+  async createTimetableSlot(input: TimetableSlotInput): Promise<TimetableSlotResponse> {
+    const res = await apiRequest<TimetableSlotResponse>('/academics/timetable-slots', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+    return res.data;
+  },
+
+  async updateTimetableSlot(slotId: string, input: TimetableSlotInput): Promise<TimetableSlotResponse> {
+    const res = await apiRequest<TimetableSlotResponse>(
+      `/academics/timetable-slots/${encodeURIComponent(slotId)}`,
+      { method: 'PUT', body: JSON.stringify(input) }
+    );
+    return res.data;
+  },
+
+  async deleteTimetableSlot(slotId: string): Promise<TimetableSlotResponse> {
+    const res = await apiRequest<TimetableSlotResponse>(
+      `/academics/timetable-slots/${encodeURIComponent(slotId)}`,
+      { method: 'DELETE' }
+    );
+    return res.data;
+  },
+
+  async listMyLeaveRequests(): Promise<StaffLeaveRequestResponse[]> {
+    const res = await apiRequest<StaffLeaveRequestResponse[]>('/staff/leave-requests/mine');
+    return res.data;
+  },
+
+  async submitLeaveRequest(input: StaffLeaveRequestInput): Promise<StaffLeaveRequestResponse> {
+    const res = await apiRequest<StaffLeaveRequestResponse>('/staff/leave-requests', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+    return res.data;
+  },
+
+  async listSchoolLeaveRequests(status?: string): Promise<StaffLeaveRequestResponse[]> {
+    const query = status ? `?status=${encodeURIComponent(status)}` : '';
+    const res = await apiRequest<StaffLeaveRequestResponse[]>(`/staff/leave-requests${query}`);
+    return res.data;
+  },
+
+  async decideLeaveRequest(
+    requestId: string,
+    decision: 'APPROVED' | 'REJECTED',
+    decisionReason?: string
+  ): Promise<StaffLeaveRequestResponse> {
+    const res = await apiRequest<StaffLeaveRequestResponse>(
+      `/staff/leave-requests/${encodeURIComponent(requestId)}/decision`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ decision, decision_reason: decisionReason }),
+      }
+    );
+    return res.data;
+  },
+
   async getMyAttendanceSummary(): Promise<StudentAttendanceSummaryResponse> {
     const res = await apiRequest<StudentAttendanceSummaryResponse>('/attendance/me/summary');
+    return res.data;
+  },
+
+  async getStudentAttendanceSummary(studentId: string): Promise<StudentAttendanceSummaryResponse> {
+    const res = await apiRequest<StudentAttendanceSummaryResponse>(
+      `/attendance/students/${encodeURIComponent(studentId)}/summary`
+    );
+    return res.data;
+  },
+
+  async listBiometricLogs(limit = 100): Promise<BiometricPunchLogResponse[]> {
+    const res = await apiRequest<BiometricPunchLogResponse[]>(
+      `/attendance/biometric-logs?limit=${encodeURIComponent(String(limit))}`
+    );
     return res.data;
   },
 
@@ -44,6 +120,13 @@ export const coreErpService = {
 
   async listMyExamResults(): Promise<ExamMarkResponse[]> {
     const res = await apiRequest<ExamMarkResponse[]>('/examinations/me/results');
+    return res.data;
+  },
+
+  async listStudentExamResults(studentId: string): Promise<ExamMarkResponse[]> {
+    const res = await apiRequest<ExamMarkResponse[]>(
+      `/examinations/students/${encodeURIComponent(studentId)}/results`
+    );
     return res.data;
   },
 

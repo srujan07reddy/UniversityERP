@@ -4,7 +4,7 @@ from typing import List, Optional
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import ConflictException, NotFoundException
+from app.core.exceptions import AuthorizationException, ConflictException, NotFoundException
 from app.domains.academics.models import CourseEnrollment, CourseOffering, TimetableSlot
 from app.domains.academics.repositories import AcademicsRepository
 from app.domains.academics.schemas import (
@@ -14,6 +14,7 @@ from app.domains.academics.schemas import (
     CourseOfferingResponse,
     TimetableSlotCreate,
     TimetableSlotResponse,
+    TimetableSlotUpdate,
 )
 from app.domains.students.models import Student
 from app.platform.access_control.scope_filter import ScopeQueryFilter
@@ -148,16 +149,68 @@ class AcademicsService:
         return [CourseEnrollmentResponse.model_validate(r) for r in rows]
 
     async def add_timetable_slot(
-        self, data: TimetableSlotCreate, *, actor_id: uuid.UUID
+        self,
+        data: TimetableSlotCreate,
+        *,
+        actor_id: uuid.UUID,
+        scope_filter: Optional[ScopeQueryFilter] = None,
     ) -> TimetableSlotResponse:
         offering = await self.repo.get_offering_by_id(data.course_offering_id)
         if not offering:
             raise NotFoundException(f"Course offering '{data.course_offering_id}' not found")
+        self._assert_timetable_scope(offering, scope_filter)
+        await self._validate_timetable_conflicts(data, offering)
 
+        new_slot = TimetableSlot(
+            course_offering_id=data.course_offering_id,
+            day_of_week=data.day_of_week,
+            start_time=data.start_time,
+            end_time=data.end_time,
+            room_code=data.room_code,
+            slot_type=data.slot_type,
+        )
+        self.session.add(new_slot)
+        await self.session.flush()
+        await self.session.refresh(new_slot)
+        await self.audit.record(
+            AuditLogCreate(
+                module="academics",
+                action="TIMETABLE_SLOT_CREATED",
+                entity_type="TIMETABLE_SLOT",
+                entity_id=new_slot.id,
+                actor_id=actor_id,
+                org_unit_id=offering.department_id,
+                summary=f"Created timetable slot for {offering.offering_code} on {data.day_of_week}",
+            )
+        )
+        return TimetableSlotResponse.model_validate(new_slot)
+
+    def _assert_timetable_scope(
+        self,
+        offering: CourseOffering,
+        scope_filter: Optional[ScopeQueryFilter],
+    ) -> None:
+        if (
+            scope_filter is not None
+            and not scope_filter.is_unrestricted
+            and offering.department_id not in scope_filter.allowed_unit_ids
+        ):
+            raise AuthorizationException("You cannot manage timetable slots outside your authorized school scope.")
+
+    async def _validate_timetable_conflicts(
+        self,
+        data: TimetableSlotCreate | TimetableSlotUpdate,
+        offering: CourseOffering,
+        *,
+        exclude_slot_id: Optional[uuid.UUID] = None,
+    ) -> None:
         existing_slots = await self.repo.list_slots_for_day(
-            semester_id=offering.semester_id, day_of_week=data.day_of_week
+            semester_id=offering.semester_id,
+            day_of_week=data.day_of_week,
         )
         for slot in existing_slots:
+            if slot.id == exclude_slot_id:
+                continue
             overlaps = data.start_time < slot.end_time and data.end_time > slot.start_time
             if not overlaps:
                 continue
@@ -174,26 +227,92 @@ class AcademicsService:
                     f"Section timetable conflict on {data.day_of_week} ({slot.start_time}-{slot.end_time})"
                 )
 
-        new_slot = TimetableSlot(
-            course_offering_id=data.course_offering_id,
-            day_of_week=data.day_of_week,
-            start_time=data.start_time,
-            end_time=data.end_time,
-            room_code=data.room_code,
-            slot_type=data.slot_type,
-        )
-        self.session.add(new_slot)
+    async def update_timetable_slot(
+        self,
+        slot_id: uuid.UUID,
+        data: TimetableSlotUpdate,
+        *,
+        actor_id: uuid.UUID,
+        scope_filter: Optional[ScopeQueryFilter] = None,
+    ) -> TimetableSlotResponse:
+        slot = await self.repo.get_timetable_slot_by_id(slot_id)
+        if not slot:
+            raise NotFoundException(f"Timetable slot '{slot_id}' not found")
+        if not slot.offering:
+            raise NotFoundException(f"Course offering for timetable slot '{slot_id}' not found")
+        self._assert_timetable_scope(slot.offering, scope_filter)
+        offering = await self.repo.get_offering_by_id(data.course_offering_id)
+        if not offering:
+            raise NotFoundException(f"Course offering '{data.course_offering_id}' not found")
+        self._assert_timetable_scope(offering, scope_filter)
+        await self._validate_timetable_conflicts(data, offering, exclude_slot_id=slot.id)
+
+        slot.course_offering_id = data.course_offering_id
+        slot.day_of_week = data.day_of_week
+        slot.start_time = data.start_time
+        slot.end_time = data.end_time
+        slot.room_code = data.room_code
+        slot.slot_type = data.slot_type
         await self.session.flush()
-        await self.session.refresh(new_slot)
-        return TimetableSlotResponse.model_validate(new_slot)
+        await self.session.refresh(slot)
+        await self.audit.record(
+            AuditLogCreate(
+                module="academics",
+                action="TIMETABLE_SLOT_UPDATED",
+                entity_type="TIMETABLE_SLOT",
+                entity_id=slot.id,
+                actor_id=actor_id,
+                org_unit_id=offering.department_id,
+                summary=f"Updated timetable slot for {offering.offering_code} on {data.day_of_week}",
+            )
+        )
+        return TimetableSlotResponse.model_validate(slot)
+
+    async def delete_timetable_slot(
+        self,
+        slot_id: uuid.UUID,
+        *,
+        actor_id: uuid.UUID,
+        scope_filter: Optional[ScopeQueryFilter] = None,
+    ) -> TimetableSlotResponse:
+        slot = await self.repo.get_timetable_slot_by_id(slot_id)
+        if not slot:
+            raise NotFoundException(f"Timetable slot '{slot_id}' not found")
+        offering = slot.offering
+        if not offering:
+            raise NotFoundException(f"Course offering for timetable slot '{slot_id}' not found")
+        self._assert_timetable_scope(offering, scope_filter)
+        response = TimetableSlotResponse.model_validate(slot)
+        await self.audit.record(
+            AuditLogCreate(
+                module="academics",
+                action="TIMETABLE_SLOT_DELETED",
+                entity_type="TIMETABLE_SLOT",
+                entity_id=slot.id,
+                actor_id=actor_id,
+                org_unit_id=offering.department_id,
+                summary=f"Deleted timetable slot for {offering.offering_code} on {slot.day_of_week}",
+            )
+        )
+        await self.session.delete(slot)
+        await self.session.flush()
+        return response
 
     async def list_timetable_slots(
         self,
         *,
         course_offering_id: Optional[uuid.UUID] = None,
         semester_id: Optional[uuid.UUID] = None,
+        scope_filter: Optional[ScopeQueryFilter] = None,
     ) -> List[TimetableSlotResponse]:
+        def _apply_scope(stmt):
+            if scope_filter is None:
+                return stmt
+            return scope_filter.apply_to_select(stmt, org_unit_column=CourseOffering.department_id)
+
         slots = await self.repo.list_timetable_slots(
-            course_offering_id=course_offering_id, semester_id=semester_id
+            course_offering_id=course_offering_id,
+            semester_id=semester_id,
+            stmt_modifier=_apply_scope,
         )
         return [TimetableSlotResponse.model_validate(s) for s in slots]
