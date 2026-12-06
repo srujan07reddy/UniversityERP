@@ -73,9 +73,12 @@ def create_application() -> FastAPI:
     # Register standardized global exception handlers
     setup_exception_handlers(app)
 
-    # Root endpoint: redirect to Swagger docs for developer convenience
+    # Root endpoint: serve built SPA if present, otherwise redirect to Swagger docs
     @app.get("/", include_in_schema=False)
     async def root_redirect():
+        index_file = Path(__file__).resolve().parent.parent.parent / "frontend" / "dist" / "index.html"
+        if index_file.is_file():
+            return FileResponse(index_file)
         return RedirectResponse(url="/docs")
 
     # Global health check probe for load balancers and orchestrators

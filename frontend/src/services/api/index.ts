@@ -5,7 +5,7 @@ const REFRESH_TOKEN_KEY = 'ju_erp_refresh_token';
 
 export const API_BASE_URL: string =
   (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/+$/, '') ||
-  'http://localhost:8000/api/v1';
+  (import.meta.env.DEV ? 'http://localhost:8000/api/v1' : '/api/v1');
 
 export class ApiClientError extends Error {
   public readonly status: number;
