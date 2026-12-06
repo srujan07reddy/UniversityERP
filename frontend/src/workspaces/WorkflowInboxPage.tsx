@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, CheckCircle2, FileWarning, XCircle } from 'lucide-react';
+import { useAuth } from '@/app/providers/AuthContext';
 import {
   Badge,
   Button,
@@ -17,10 +18,20 @@ import {
 import { workflowInboxService } from '@/services/notifications';
 import type { WorkflowTaskResponse } from '@/types';
 import { formatInstitutionalDate } from '@/utilities';
+import { LeavePage } from '@/workspaces/LeavePage';
+import { StudentOnDutyPage } from '@/workspaces/StudentOnDutyPage';
+
+type ApprovalTab = 'workflow' | 'staff-leave' | 'student-on-duty';
 
 export const WorkflowInboxPage: React.FC = () => {
+  const { hasPermission } = useAuth();
   const queryClient = useQueryClient();
   const { pushToast } = useToast();
+  const canReviewStaffLeave = hasPermission('staff:leave:read');
+  const canReviewStudentOnDuty = hasPermission('student:od:decide');
+  const canRequestStaffLeave = hasPermission('staff:leave:request');
+  const canRequestStudentOnDuty = hasPermission('student:od:request');
+  const [activeTab, setActiveTab] = useState<ApprovalTab>('staff-leave');
   const [activeTask, setActiveTask] = useState<WorkflowTaskResponse | null>(null);
   const [decisionAction, setDecisionAction] = useState<'approve' | 'reject' | 'request-changes'>('approve');
   const [remarks, setRemarks] = useState('');
@@ -29,6 +40,17 @@ export const WorkflowInboxPage: React.FC = () => {
     queryKey: ['workflows', 'my-tasks'],
     queryFn: () => workflowInboxService.listMyTasks(),
   });
+  const tabs: Array<{ id: ApprovalTab; label: string }> = [
+    { id: 'workflow', label: 'Workflow Tasks' },
+    ...(canReviewStaffLeave || canRequestStaffLeave ? [{ id: 'staff-leave' as const, label: 'Staff Leave & OD' }] : []),
+    ...(canReviewStudentOnDuty || canRequestStudentOnDuty ? [{ id: 'student-on-duty' as const, label: 'Student On Duty' }] : []),
+  ];
+  const preferredTab: ApprovalTab = canReviewStaffLeave || canRequestStaffLeave
+    ? 'staff-leave'
+    : canReviewStudentOnDuty || canRequestStudentOnDuty
+      ? 'student-on-duty'
+      : 'workflow';
+  const selectedTab = tabs.some((tab) => tab.id === activeTab) ? activeTab : preferredTab;
 
   const claimMutation = useMutation({
     mutationFn: (taskId: string) => workflowInboxService.claimTask(taskId),
@@ -43,7 +65,12 @@ export const WorkflowInboxPage: React.FC = () => {
 
   const decisionMutation = useMutation({
     mutationFn: ({ task, action, note }: { task: WorkflowTaskResponse; action: 'approve' | 'reject' | 'request-changes'; note: string }) =>
-      workflowInboxService.decideTask(task.id, action, note || `Processed via web portal (${action})`, task.version),
+      workflowInboxService.decideTask(
+        task.id,
+        action,
+        action === 'reject' ? note.trim() : note || `Processed via web portal (${action})`,
+        task.version
+      ),
     onSuccess: () => {
       pushToast({ title: 'Decision Recorded', description: 'Workflow state & audit trail updated.', tone: 'success' });
       setActiveTask(null);
@@ -61,19 +88,43 @@ export const WorkflowInboxPage: React.FC = () => {
     setRemarks('');
   };
 
+  const confirmDecision = () => {
+    if (!activeTask) return;
+    if (decisionAction === 'reject' && !remarks.trim()) {
+      pushToast({ title: 'Reason Required', description: 'Enter a reason before rejecting a workflow task.', tone: 'error' });
+      return;
+    }
+    decisionMutation.mutate({ task: activeTask, action: decisionAction, note: remarks });
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-lg font-semibold text-[var(--text-primary)]">Governance & Approval Queue</h2>
+          <h2 className="text-lg font-semibold text-[var(--text-primary)]">Approvals</h2>
           <p className="text-xs text-[var(--text-secondary)]">
-            Scoped tasks assigned to your institutional role, delegation, or direct ownership.
+            Review workflow tasks, staff leave and On Duty requests, and student On Duty requests from one place.
           </p>
         </div>
-        <Badge variant="emerald">{tasks.length} Active Tasks</Badge>
+        {selectedTab === 'workflow' && <Badge variant="emerald">{tasks.length} Active Tasks</Badge>}
       </div>
 
-      {isLoading ? (
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Approval categories">
+        {tabs.map((tab) => (
+          <Button
+            key={tab.id}
+            role="tab"
+            aria-selected={selectedTab === tab.id}
+            variant={selectedTab === tab.id ? 'primary' : 'outline'}
+            size="sm"
+            onClick={() => setActiveTab(tab.id)}
+          >
+            {tab.label}
+          </Button>
+        ))}
+      </div>
+
+      {selectedTab === 'workflow' && (isLoading ? (
         <Card>
           <CardContent className="py-6">
             <Skeleton lines={4} />
@@ -149,7 +200,10 @@ export const WorkflowInboxPage: React.FC = () => {
             </Card>
           ))}
         </div>
-      )}
+      ))}
+
+      {selectedTab === 'staff-leave' && <LeavePage approvalMode />}
+      {selectedTab === 'student-on-duty' && <StudentOnDutyPage approvalMode />}
 
       <Modal
         open={Boolean(activeTask)}
@@ -158,12 +212,15 @@ export const WorkflowInboxPage: React.FC = () => {
         description={activeTask ? `${activeTask.stage_name} (${activeTask.stage_code})` : undefined}
       >
         <div className="space-y-4">
-          <Input
-            label="Decision Remarks"
-            placeholder="Enter official review notes for the immutable audit ledger..."
-            value={remarks}
-            onChange={(e) => setRemarks(e.target.value)}
-          />
+          {decisionAction === 'reject' && (
+            <Input
+              label="Rejection Reason (required)"
+              placeholder="Explain why this request is being rejected..."
+              value={remarks}
+              onChange={(e) => setRemarks(e.target.value)}
+              aria-required
+            />
+          )}
           <div className="flex justify-end gap-2">
             <Button variant="outline" size="sm" onClick={() => setActiveTask(null)}>
               Cancel
@@ -172,9 +229,8 @@ export const WorkflowInboxPage: React.FC = () => {
               variant={decisionAction === 'reject' ? 'danger' : 'primary'}
               size="sm"
               loading={decisionMutation.isPending}
-              onClick={() =>
-                activeTask && decisionMutation.mutate({ task: activeTask, action: decisionAction, note: remarks })
-              }
+              disabled={decisionAction === 'reject' && !remarks.trim()}
+              onClick={confirmDecision}
             >
               Confirm Decision
             </Button>

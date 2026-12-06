@@ -1,7 +1,7 @@
 import uuid
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, ForeignKeyConstraint, Integer, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -124,6 +124,61 @@ class UserProfile(AuditBaseModel):
 
     # Relationships
     user: Mapped["User"] = relationship(back_populates="profile")
+
+
+class ProfileFieldDefinition(AuditBaseModel):
+    __tablename__ = "profile_field_definitions"
+    __table_args__ = (
+        UniqueConstraint("role_code", "field_key", name="uq_profile_field_role_key"),
+    )
+
+    role_code: Mapped[str] = mapped_column(
+        String(100),
+        ForeignKey("roles.code", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    field_key: Mapped[str] = mapped_column(String(100), nullable=False)
+    label: Mapped[str] = mapped_column(String(150), nullable=False)
+    field_type: Mapped[str] = mapped_column(String(30), nullable=False)
+    is_custom: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    is_required: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    options_json: Mapped[List[str]] = mapped_column(JSONB, default=list, nullable=False)
+    display_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    updated_by_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
+
+class UserProfileFieldValue(AuditBaseModel):
+    __tablename__ = "user_profile_field_values"
+    __table_args__ = (
+        UniqueConstraint("user_id", "role_code", "field_key", name="uq_user_profile_role_field"),
+        ForeignKeyConstraint(
+            ["role_code", "field_key"],
+            ["profile_field_definitions.role_code", "profile_field_definitions.field_key"],
+            ondelete="RESTRICT",
+            name="fk_user_profile_value_role_field",
+        ),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    role_code: Mapped[str] = mapped_column(String(100), nullable=False)
+    field_key: Mapped[str] = mapped_column(String(100), nullable=False)
+    value_json: Mapped[Optional[Any]] = mapped_column(JSONB, nullable=True)
+    updated_by_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
 
 
 # ==============================================================================

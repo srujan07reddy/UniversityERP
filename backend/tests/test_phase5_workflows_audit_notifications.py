@@ -953,6 +953,13 @@ async def test_phase5_workflow_parallel_quorum_anyone_reject_forward_and_version
 
         # REJECT test on inst2 (v2)
         v2_task = inst2["tasks"][0]
+        missing_reason_res = await client.post(
+            f"/api/v1/workflows/tasks/{v2_task['id']}/reject",
+            headers=_auth_header(actors["dean"]),
+            json={"remarks": "   "},
+        )
+        assert missing_reason_res.status_code == 400
+
         rej_res = await client.post(
             f"/api/v1/workflows/tasks/{v2_task['id']}/reject",
             headers=_auth_header(actors["dean"]),

@@ -22,6 +22,7 @@ interface AuthContextValue {
   login: (credentials: LoginCredentials) => Promise<void>;
   logout: () => Promise<void>;
   refreshSessionData: () => Promise<void>;
+  updateProfileDisplayName: (displayName: string | null) => void;
   switchWorkspace: (workspace: WorkspaceRoleKey) => void;
   hasPermission: (permissionCode: string) => boolean;
 }
@@ -113,6 +114,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [clearSessionState]);
 
+  const updateProfileDisplayName = useCallback((displayName: string | null) => {
+    setUser((currentUser) => currentUser
+      ? {
+          ...currentUser,
+          profile: {
+            ...(currentUser.profile ?? {}),
+            display_name: displayName,
+          },
+        }
+      : currentUser);
+  }, []);
+
   const hasPermission = useCallback(
     (permissionCode: string) => {
       const permSet = new Set(permissions.map((p) => p.permission_code));
@@ -132,10 +145,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       login,
       logout,
       refreshSessionData: hydrateUserSession,
+      updateProfileDisplayName,
       switchWorkspace: setSelectedWorkspace,
       hasPermission,
     }),
-    [user, footprint, permissions, portalContext, isLoading, login, logout, hydrateUserSession, hasPermission]
+    [user, footprint, permissions, portalContext, isLoading, login, logout, hydrateUserSession, updateProfileDisplayName, hasPermission]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

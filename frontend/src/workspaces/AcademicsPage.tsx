@@ -49,8 +49,8 @@ export const AcademicsPage: React.FC = () => {
   });
 
   const { data: staffList = [] } = useQuery({
-    queryKey: ['staff', 'assignable'],
-    queryFn: () => authService.listStaff(),
+    queryKey: ['staff', 'cross-school-faculty'],
+    queryFn: () => authService.listCrossSchoolFaculty(),
     enabled: isDean,
   });
 

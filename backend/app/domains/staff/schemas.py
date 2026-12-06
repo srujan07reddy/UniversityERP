@@ -163,6 +163,7 @@ class StaffCreate(StaffBase):
 
 class StaffUpdate(BaseModel):
     biometric_id: Optional[str] = Field(None, max_length=50)
+    school_id: Optional[uuid.UUID] = Field(None, description="Constituent school organizational unit ID")
     first_name: Optional[str] = Field(None, max_length=100)
     middle_name: Optional[str] = Field(None, max_length=100)
     last_name: Optional[str] = Field(None, max_length=100)
@@ -224,3 +225,17 @@ class StaffDetailResponse(StaffResponse):
     experience_records: List[StaffExperienceResponse] = Field(default_factory=list)
     department_affiliations: List[StaffDepartmentAffiliationResponse] = Field(default_factory=list)
     lifecycle_events: List[StaffLifecycleEventResponse] = Field(default_factory=list)
+
+
+class StaffCrossSchoolFacultyResponse(BaseModel):
+    id: uuid.UUID
+    staff_id: str
+    first_name: str
+    last_name: str
+    designation: str
+    staff_type: str
+    department_id: uuid.UUID
+    school_id: uuid.UUID
+
+    class Config:
+        from_attributes = True

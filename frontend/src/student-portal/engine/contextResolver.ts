@@ -21,6 +21,27 @@ export function resolveAvailableWorkspaces(
 ): WorkspaceRoleKey[] {
   const permCodes = new Set(permissions.map((p) => p.permission_code));
   const roles = new Set<WorkspaceRoleKey>();
+  const workspaceRolePriority: WorkspaceRoleKey[] = [
+    'SYSTEM_ADMIN',
+    'EXECUTIVE',
+    'DEAN',
+    'HOD',
+    'FACULTY',
+    'COE',
+    'FINANCE',
+    'PLACEMENT',
+    'STUDENT',
+  ];
+  const assignedRoleCodes = new Set(
+    permissions.flatMap((permission) =>
+      (permission.scopes || []).map((scope) =>
+        scope.role_code.replace(/\s*\(DELEGATED\)$/i, '').toUpperCase()
+      )
+    )
+  );
+  for (const role of workspaceRolePriority) {
+    if (assignedRoleCodes.has(role)) roles.add(role);
+  }
 
   if (permCodes.has('access:role:manage')) roles.add('SYSTEM_ADMIN');
   if (permCodes.has('audit:log:read')) roles.add('EXECUTIVE');

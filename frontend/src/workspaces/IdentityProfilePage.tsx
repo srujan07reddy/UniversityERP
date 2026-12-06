@@ -1,17 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ChevronDown,
   ChevronUp,
   KeyRound,
-  Pencil,
   PlusCircle,
-  Save,
   ShieldCheck,
   UserCheck,
   UserCircle2,
   UserPlus,
-  X,
 } from 'lucide-react';
 import { useAuth } from '@/app/providers/AuthContext';
 import {
@@ -26,52 +23,15 @@ import {
   useToast,
 } from '@/design-system/components';
 import { ApiClientError } from '@/services/api';
-import { authService, type UserProfileData } from '@/services/authentication';
-
-interface ProfileFormState {
-  first_name: string;
-  middle_name: string;
-  last_name: string;
-  display_name: string;
-  date_of_birth: string;
-  gender: string;
-  blood_group: string;
-  address_line1: string;
-  address_line2: string;
-  city: string;
-  state: string;
-  country: string;
-  postal_code: string;
-  emergency_contact_name: string;
-  emergency_contact_phone: string;
-  emergency_contact_relationship: string;
-}
+import { authService } from '@/services/authentication';
+import { ProfileFormBuilder } from '@/workspaces/ProfileFormBuilder';
 
 type CardKey = 'identity' | 'profile' | 'security' | 'add_staff' | 'bulk_staff' | 'assign_role' | 'scopes';
-
-const toFormState = (profile?: UserProfileData | null, username?: string): ProfileFormState => ({
-  first_name: profile?.first_name ?? '',
-  middle_name: profile?.middle_name ?? '',
-  last_name: profile?.last_name ?? '',
-  display_name: profile?.display_name || username || '',
-  date_of_birth: profile?.date_of_birth ? profile.date_of_birth.slice(0, 10) : '',
-  gender: profile?.gender ?? '',
-  blood_group: profile?.blood_group ?? '',
-  address_line1: profile?.address_line1 ?? '',
-  address_line2: profile?.address_line2 ?? '',
-  city: profile?.city ?? '',
-  state: profile?.state ?? '',
-  country: profile?.country ?? '',
-  postal_code: profile?.postal_code ?? '',
-  emergency_contact_name: profile?.emergency_contact_name ?? '',
-  emergency_contact_phone: profile?.emergency_contact_phone ?? '',
-  emergency_contact_relationship: profile?.emergency_contact_relationship ?? '',
-});
 
 const generateTempPhone = () => `9${Math.floor(100000000 + Math.random() * 900000000)}`;
 
 export const IdentityProfilePage: React.FC = () => {
-  const { user, footprint, permissions, portalContext, refreshSessionData } = useAuth();
+  const { user, footprint, permissions, portalContext, refreshSessionData, hasPermission } = useAuth();
   const { pushToast } = useToast();
   const queryClient = useQueryClient();
 
@@ -79,13 +39,15 @@ export const IdentityProfilePage: React.FC = () => {
   const toggleCard = (key: CardKey) => setOpenCard((prev) => (prev === key ? null : key));
 
   const activeRole = portalContext.workspaceRole;
-  const isStudent = activeRole === 'STUDENT' || user?.user_type === 'STUDENT';
-  const isAcademicLeader = activeRole === 'HOD' || activeRole === 'DEAN';
+  const isSystemAdmin =
+    activeRole === 'SYSTEM_ADMIN' && hasPermission('identity:profile-form:manage');
   const isAdminOrRegistrar =
     activeRole === 'EXECUTIVE' ||
     activeRole === 'COE' ||
     activeRole === 'FINANCE' ||
     permissions.some((p) => p.permission_code === 'access:role:manage');
+  const canAddExecutiveRole =
+    activeRole === 'SYSTEM_ADMIN' && hasPermission('access:role:manage');
   const isDean =
     activeRole === 'DEAN' ||
     portalContext.availableWorkspaces.includes('DEAN') ||
@@ -94,7 +56,7 @@ export const IdentityProfilePage: React.FC = () => {
     );
   const canAssignRoles = isAdminOrRegistrar || isDean;
   const assignableRoleCodes = isAdminOrRegistrar
-    ? ['DEAN', 'COE', 'HOD', 'FACULTY', 'STUDENT']
+    ? [...(canAddExecutiveRole ? ['EXECUTIVE'] : []), 'DEAN', 'COE', 'HOD', 'FACULTY', 'STUDENT']
     : isDean
       ? ['HOD', 'FACULTY']
       : [];
@@ -143,17 +105,9 @@ export const IdentityProfilePage: React.FC = () => {
     reader.readAsText(file);
   };
 
-  const [isEditing, setIsEditing] = useState(false);
-  const [form, setForm] = useState<ProfileFormState>(() => toFormState(user?.profile, user?.username));
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-
-  useEffect(() => {
-    if (!isEditing) {
-      setForm(toFormState(user?.profile, user?.username));
-    }
-  }, [user?.profile, user?.username, isEditing]);
 
   const { data: availableRoles = [] } = useQuery({
     queryKey: ['access-control', 'roles'],
@@ -201,6 +155,16 @@ export const IdentityProfilePage: React.FC = () => {
   const eligibleStaff = (Array.isArray(staffList) ? staffList : []).filter((s) => {
     if (!s.user_id) return false;
     if (selectedRoleCode && assignedUserIdsForSelectedRole.has(s.user_id)) return false;
+    const assignedSeparateRole = activeAssignments.some((assignment) => {
+      const assignedRoleCode = assignment.role?.code || assignment.role_code;
+      return (
+        assignment.status === 'ACTIVE' &&
+        assignment.user_id === s.user_id &&
+        ['SYSTEM_ADMIN', 'EXECUTIVE', 'DEAN', 'HOD'].includes(assignedRoleCode || '') &&
+        assignedRoleCode !== selectedRoleCode
+      );
+    });
+    if (assignedSeparateRole) return false;
     if (selectedRoleCode === 'HOD') {
       const desig = (s.designation || '').toLowerCase();
       if (!desig.includes('professor') || desig.includes('assistant') || desig.includes('associate')) {
@@ -208,42 +172,6 @@ export const IdentityProfilePage: React.FC = () => {
       }
     }
     return true;
-  });
-
-  const updateMutation = useMutation({
-    mutationFn: async (values: ProfileFormState) => {
-      if (!user?.id) throw new Error('Authenticated user ID missing.');
-      return authService.updateProfile(user.id, {
-        first_name: values.first_name.trim() || undefined,
-        middle_name: values.middle_name.trim() || undefined,
-        last_name: values.last_name.trim() || undefined,
-        display_name: values.display_name.trim() || undefined,
-        date_of_birth: values.date_of_birth.trim() || undefined,
-        gender: values.gender.trim() || undefined,
-        blood_group: values.blood_group.trim() || undefined,
-        address_line1: values.address_line1.trim() || undefined,
-        address_line2: values.address_line2.trim() || undefined,
-        city: values.city.trim() || undefined,
-        state: values.state.trim() || undefined,
-        country: values.country.trim() || undefined,
-        postal_code: values.postal_code.trim() || undefined,
-        emergency_contact_name: values.emergency_contact_name.trim() || undefined,
-        emergency_contact_phone: values.emergency_contact_phone.trim() || undefined,
-        emergency_contact_relationship: values.emergency_contact_relationship.trim() || undefined,
-      });
-    },
-    onSuccess: async () => {
-      await refreshSessionData();
-      setIsEditing(false);
-      pushToast({ title: 'Profile Updated', description: 'Your personal information has been saved.', tone: 'success' });
-    },
-    onError: (err) => {
-      pushToast({
-        title: 'Update Failed',
-        description: err instanceof ApiClientError ? err.message : 'Could not update personal information.',
-        tone: 'error',
-      });
-    },
   });
 
   const passwordMutation = useMutation({
@@ -466,18 +394,6 @@ export const IdentityProfilePage: React.FC = () => {
     },
   });
 
-  const roleSectionTitle = isStudent
-    ? 'Student Profile & Guardian Contact'
-    : isAcademicLeader
-      ? 'Academic Leadership & Faculty Profile'
-      : isAdminOrRegistrar
-        ? 'Administrative & Governance Profile'
-        : 'Personal & Institutional Information';
-
-  const handleFieldChange = (field: keyof ProfileFormState) => (e: React.ChangeEvent<HTMLInputElement>) => {
-    setForm((prev) => ({ ...prev, [field]: e.target.value }));
-  };
-
   const renderToggleHeader = (key: CardKey, icon: React.ReactNode, title: string, subtitle: string, badge?: React.ReactNode) => (
     <CardHeader
       onClick={() => toggleCard(key)}
@@ -499,6 +415,11 @@ export const IdentityProfilePage: React.FC = () => {
 
   return (
     <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+      {isSystemAdmin && (
+        <div className="md:col-span-2 lg:col-span-3">
+          <ProfileFormBuilder />
+        </div>
+      )}
       <Card className={openCard === 'identity' ? 'md:col-span-2 lg:col-span-3' : ''}>
         {renderToggleHeader(
           'identity',
@@ -532,78 +453,15 @@ export const IdentityProfilePage: React.FC = () => {
       <Card className={openCard === 'profile' ? 'md:col-span-2 lg:col-span-3' : ''}>
         {renderToggleHeader(
           'profile',
-          <Pencil className="h-5 w-5 text-brand-emerald dark:text-brand-gold" />,
-          roleSectionTitle,
-          'Personal details, address, and emergency contact'
+          <UserCheck className="h-5 w-5 text-brand-emerald dark:text-brand-gold" />,
+          'Personal Profile',
+          'Review fields available for your current role'
         )}
         {openCard === 'profile' && (
-          <CardContent className="space-y-4">
-            <div className="flex justify-end gap-2">
-              {!isEditing ? (
-                <Button variant="outline" size="sm" onClick={() => setIsEditing(true)}>
-                  <Pencil className="h-3.5 w-3.5" />
-                  Edit Profile
-                </Button>
-              ) : (
-                <>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      setForm(toFormState(user?.profile, user?.username));
-                      setIsEditing(false);
-                    }}
-                    disabled={updateMutation.isPending}
-                  >
-                    <X className="h-3.5 w-3.5" />
-                    Cancel
-                  </Button>
-                  <Button variant="primary" size="sm" loading={updateMutation.isPending} onClick={() => updateMutation.mutate(form)}>
-                    <Save className="h-3.5 w-3.5" />
-                    Save Changes
-                  </Button>
-                </>
-              )}
-            </div>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                updateMutation.mutate(form);
-              }}
-              className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
-            >
-              <Input label="First Name" value={form.first_name} onChange={handleFieldChange('first_name')} disabled={!isEditing} />
-              <Input label="Middle Name" value={form.middle_name} onChange={handleFieldChange('middle_name')} disabled={!isEditing} />
-              <Input label="Last Name" value={form.last_name} onChange={handleFieldChange('last_name')} disabled={!isEditing} />
-              <Input label="Display Name" value={form.display_name} onChange={handleFieldChange('display_name')} disabled={!isEditing} />
-              <Input label="Date of Birth" type="date" value={form.date_of_birth} onChange={handleFieldChange('date_of_birth')} disabled={!isEditing} />
-              <Input label="Gender" value={form.gender} onChange={handleFieldChange('gender')} disabled={!isEditing} />
-              <Input label="Blood Group" value={form.blood_group} onChange={handleFieldChange('blood_group')} disabled={!isEditing} />
-              <Input label="Address Line 1" value={form.address_line1} onChange={handleFieldChange('address_line1')} disabled={!isEditing} />
-              <Input label="Address Line 2" value={form.address_line2} onChange={handleFieldChange('address_line2')} disabled={!isEditing} />
-              <Input label="City" value={form.city} onChange={handleFieldChange('city')} disabled={!isEditing} />
-              <Input label="State" value={form.state} onChange={handleFieldChange('state')} disabled={!isEditing} />
-              <Input label="Country" value={form.country} onChange={handleFieldChange('country')} disabled={!isEditing} />
-              <Input label="Postal Code" value={form.postal_code} onChange={handleFieldChange('postal_code')} disabled={!isEditing} />
-              <Input
-                label={isStudent ? 'Parent / Guardian Name' : 'Emergency Contact Name'}
-                value={form.emergency_contact_name}
-                onChange={handleFieldChange('emergency_contact_name')}
-                disabled={!isEditing}
-              />
-              <Input
-                label={isStudent ? 'Parent / Guardian Phone' : 'Emergency Contact Phone'}
-                value={form.emergency_contact_phone}
-                onChange={handleFieldChange('emergency_contact_phone')}
-                disabled={!isEditing}
-              />
-              <Input
-                label={isStudent ? 'Guardian Relationship' : 'Emergency Relationship'}
-                value={form.emergency_contact_relationship}
-                onChange={handleFieldChange('emergency_contact_relationship')}
-                disabled={!isEditing}
-              />
-            </form>
+          <CardContent>
+            <p className="text-sm text-[var(--text-secondary)]">
+              Your editable profile fields are controlled by the System Admin. Use your account button at the bottom of the sidebar to open your configured profile form.
+            </p>
           </CardContent>
         )}
       </Card>
@@ -799,8 +657,10 @@ export const IdentityProfilePage: React.FC = () => {
                     name="role_to_add"
                     value={selectedRoleCode}
                     onChange={(e) => {
-                      setSelectedRoleCode(e.target.value);
+                      const roleCode = e.target.value;
+                      setSelectedRoleCode(roleCode);
                       setTargetUserId('');
+                      if (roleCode === 'EXECUTIVE') setScopeType('UNIVERSITY');
                     }}
                     className="h-10 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)]"
                   >
@@ -841,6 +701,7 @@ export const IdentityProfilePage: React.FC = () => {
                         name="assign_scope"
                         value={scopeType}
                         onChange={(e) => setScopeType(e.target.value)}
+                        disabled={selectedRoleCode === 'EXECUTIVE'}
                         className="h-10 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)]"
                       >
                         <option value="UNIVERSITY">UNIVERSITY</option>

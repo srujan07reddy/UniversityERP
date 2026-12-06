@@ -6,8 +6,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from pathlib import Path
 from app.core.config import settings
+from app.core.exceptions import AuthorizationException
 from app.core.logging import get_correlation_id
 from app.database.dependencies import get_db
+from app.platform.identity.dependencies import get_current_user
+from app.platform.identity.models import User
+from app.platform.identity.profile_form_schemas import ProfileFormResponse
+from app.platform.identity.profile_form_service import ProfileFormService
 from app.platform.identity.schemas import (
     IdentityFootprintResponse,
     UserActionReasonRequest,
@@ -127,23 +132,31 @@ async def update_account_status(
 
 @router.patch(
     "/users/{user_id}/profile",
-    response_model=APIResponse[UserProfileResponse],
+    response_model=APIResponse[ProfileFormResponse],
     status_code=status.HTTP_200_OK,
-    summary="Update User Profile",
+    summary="Update Current User's Configured Profile Fields",
 )
 async def update_profile(
     user_id: uuid.UUID,
     data: UserProfileUpdate,
     request: Request,
+    role_code: str = Query(..., min_length=1, max_length=100),
+    current_user: User = Depends(get_current_user),
     service: UserIdentityService = Depends(get_identity_service),
-) -> APIResponse[UserProfileResponse]:
-    profile = await service.update_profile(user_id=user_id, data=data)
+) -> APIResponse[ProfileFormResponse]:
+    if user_id != current_user.id:
+        raise AuthorizationException("Users can only update their own profile.")
+    profile_form_service = ProfileFormService(service.session)
+    form = await profile_form_service.update_my_form(
+        current_user,
+        role_code,
+        data.model_dump(exclude_unset=True),
+    )
     await service.session.commit()
-    fresh_profile = await service.profile_repo.get_by_id(profile.id)
     return APIResponse(
         success=True,
-        data=UserProfileResponse.model_validate(fresh_profile),
-        message="User profile updated successfully.",
+        data=form,
+        message="Your configured profile fields were updated successfully.",
         request_id=request.headers.get("X-Request-ID") or get_correlation_id(),
     )
 

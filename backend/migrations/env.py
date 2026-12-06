@@ -12,6 +12,7 @@ import app.platform.organization.models  # noqa: F401
 import app.platform.identity.models  # noqa: F401
 import app.platform.access_control.models  # noqa: F401
 import app.domains.students.models  # noqa: F401
+import app.domains.students.on_duty_models  # noqa: F401
 import app.domains.staff.models  # noqa: F401
 import app.domains.staff.leave_models  # noqa: F401
 import app.platform.audit.models  # noqa: F401

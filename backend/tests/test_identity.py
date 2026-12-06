@@ -146,7 +146,7 @@ async def test_account_activation_workflow():
 
 @pytest.mark.asyncio
 async def test_user_profile_update():
-    """Verify updating personal profile attributes."""
+    """Verify profile edits require authentication and respect role field configuration."""
     uname = f"prof_{uuid.uuid4().hex[:8]}"
     email = f"{uname}@jeppiaar.ac.in"
 
@@ -164,9 +164,24 @@ async def test_user_profile_update():
         )
         user_id = reg.json()["data"]["id"]
 
-        # Update profile
+        unauthenticated = await client.patch(
+            f"/api/v1/identity/users/{user_id}/profile",
+            params={"role_code": "STUDENT"},
+            json={"city": "Unauthorized"},
+        )
+        assert unauthenticated.status_code == 401
+
+        login = await client.post(
+            "/api/v1/auth/login",
+            json={"username_or_email": uname, "password": "Password123!"},
+        )
+        token = login.json()["data"]["access_token"]
+        headers = {"Authorization": f"Bearer {token}"}
+
         patch_res = await client.patch(
             f"/api/v1/identity/users/{user_id}/profile",
+            params={"role_code": "STUDENT"},
+            headers=headers,
             json={
                 "blood_group": "O+",
                 "city": "Chennai",
@@ -175,7 +190,7 @@ async def test_user_profile_update():
             },
         )
         assert patch_res.status_code == 200
-        pdata = patch_res.json()["data"]
+        pdata = patch_res.json()["data"]["values"]
         assert pdata["blood_group"] == "O+"
         assert pdata["city"] == "Chennai"
         assert pdata["emergency_contact_name"] == "Ramesh"
@@ -324,11 +339,19 @@ async def test_identity_lifecycle_audit_trail():
         # 2. Activate
         await client.post(f"/api/v1/identity/users/activate?token={token}")
 
-        # 3. Update profile
-        await client.patch(
+        # 3. Update profile through the authenticated self-service flow
+        login = await client.post(
+            "/api/v1/auth/login",
+            json={"username_or_email": uname, "password": "Password123!"},
+        )
+        headers = {"Authorization": f"Bearer {login.json()['data']['access_token']}"}
+        profile_update = await client.patch(
             f"/api/v1/identity/users/{user_id}/profile",
+            params={"role_code": "STUDENT"},
+            headers=headers,
             json={"first_name": "Audited", "last_name": "Student"},
         )
+        assert profile_update.status_code == 200
 
         # 4. Suspend
         await client.patch(

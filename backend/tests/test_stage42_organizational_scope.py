@@ -8,6 +8,7 @@ from app.core.security import get_password_hash
 from app.database.session import get_db_session
 from app.main import app
 from app.platform.access_control.models import Permission, Role, UserRoleAssignment
+from app.platform.access_control.services import RoleAssignmentService
 from app.platform.access_control.seed import seed_access_control
 from app.platform.identity.models import User
 from app.platform.organization.models import AcademicBatch, AcademicProgram, OrganizationalUnit, University
@@ -113,7 +114,9 @@ async def create_test_hierarchy(session):
     await session.flush()
 
     # Fetch System Roles
-    roles_stmt = select(Role).where(Role.code.in_(["SYSTEM_ADMIN", "DEAN", "FACULTY", "STUDENT"]))
+    roles_stmt = select(Role).where(
+        Role.code.in_(["SYSTEM_ADMIN", "EXECUTIVE", "DEAN", "HOD", "FACULTY", "STUDENT"])
+    )
     roles_res = await session.execute(roles_stmt)
     roles = {r.code: r for r in roles_res.scalars().all()}
 
@@ -289,6 +292,128 @@ async def test_anti_self_escalation_guard_prohibits_self_assignment():
         body = res.json()
         assert body["success"] is False
         assert body["error"]["code"] == "SELF_PRIVILEGE_ESCALATION"
+
+
+@pytest.mark.asyncio
+async def test_executive_assignment_requires_system_admin_and_separate_accounts():
+    async with get_db_session() as session:
+        ctx = await create_test_hierarchy(session)
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        admin_login = await client.post(
+            "/api/v1/auth/login",
+            json={
+                "username_or_email": ctx["admin1"].username,
+                "password": "TestPassword123!",
+            },
+        )
+        assert admin_login.status_code == 200
+        admin_headers = {
+            "Authorization": f"Bearer {admin_login.json()['data']['access_token']}"
+        }
+        executive_assignment = await client.post(
+            "/api/v1/access-control/assignments",
+            headers=admin_headers,
+            json={
+                "user_id": str(ctx["admin2"].id),
+                "role_id": str(ctx["roles"]["EXECUTIVE"].id),
+                "scope_type": "UNIVERSITY",
+                "scope_unit_id": None,
+                "assignment_reason": "Appointed university executive",
+            },
+        )
+        assert executive_assignment.status_code == 201
+
+        same_account_admin = await client.post(
+            "/api/v1/access-control/assignments",
+            headers=admin_headers,
+            json={
+                "user_id": str(ctx["admin2"].id),
+                "role_id": str(ctx["roles"]["SYSTEM_ADMIN"].id),
+                "scope_type": "UNIVERSITY",
+                "scope_unit_id": None,
+                "assignment_reason": "Attempt to combine System Admin and Executive accounts",
+            },
+        )
+        assert same_account_admin.status_code == 409
+
+        same_account_dean = await client.post(
+            "/api/v1/access-control/assignments",
+            headers=admin_headers,
+            json={
+                "user_id": str(ctx["admin2"].id),
+                "role_id": str(ctx["roles"]["DEAN"].id),
+                "scope_type": "SCHOOL",
+                "scope_unit_id": str(ctx["school_set"].id),
+                "assignment_reason": "Attempt to combine executive and dean accounts",
+            },
+        )
+        assert same_account_dean.status_code == 409
+
+        hod_assignment = await client.post(
+            "/api/v1/access-control/assignments",
+            headers=admin_headers,
+            json={
+                "user_id": str(ctx["officer"].id),
+                "role_id": str(ctx["roles"]["HOD"].id),
+                "scope_type": "DEPARTMENT",
+                "scope_unit_id": str(ctx["dept_cse"].id),
+                "assignment_reason": "Appointed department HOD",
+            },
+        )
+        assert hod_assignment.status_code == 201
+
+        same_account_hod = await client.post(
+            "/api/v1/access-control/assignments",
+            headers=admin_headers,
+            json={
+                "user_id": str(ctx["officer"].id),
+                "role_id": str(ctx["roles"]["DEAN"].id),
+                "scope_type": "SCHOOL",
+                "scope_unit_id": str(ctx["school_set"].id),
+                "assignment_reason": "Attempt to combine dean and HOD accounts",
+            },
+        )
+        assert same_account_hod.status_code == 409
+
+        non_admin_login = await client.post(
+            "/api/v1/auth/login",
+            json={
+                "username_or_email": ctx["admin3"].username,
+                "password": "TestPassword123!",
+            },
+        )
+        assert non_admin_login.status_code == 200
+        non_admin_headers = {
+            "Authorization": f"Bearer {non_admin_login.json()['data']['access_token']}"
+        }
+        unauthorized_executive = await client.post(
+            "/api/v1/access-control/assignments",
+            headers=non_admin_headers,
+            json={
+                "user_id": str(ctx["faculty"].id),
+                "role_id": str(ctx["roles"]["EXECUTIVE"].id),
+                "scope_type": "UNIVERSITY",
+                "scope_unit_id": None,
+                "assignment_reason": "Unauthorized Executive assignment",
+            },
+        )
+        assert unauthorized_executive.status_code == 403
+
+    async with get_db_session() as session:
+        assignment_service = RoleAssignmentService(session)
+        await assignment_service.revoke_assignment(
+            uuid.UUID(executive_assignment.json()["data"]["id"]),
+            "Automated role-separation test cleanup",
+            ctx["admin1"].id,
+        )
+        await assignment_service.revoke_assignment(
+            uuid.UUID(hod_assignment.json()["data"]["id"]),
+            "Automated role-separation test cleanup",
+            ctx["admin1"].id,
+        )
+        await session.commit()
 
 
 @pytest.mark.asyncio

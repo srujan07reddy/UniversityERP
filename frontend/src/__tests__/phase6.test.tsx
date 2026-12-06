@@ -98,6 +98,30 @@ describe('Phase 6 Student Portal Context & Permission Widget Engine', () => {
     expect(bscCtx.layoutVariant).toBe('scientific');
   });
 
+  it('uses the assigned Dean role ahead of a linked student identity', () => {
+    const deanCtx = resolvePortalContext(
+      {
+        user_id: 'u2',
+        username: 'dean',
+        email: 'dean@jeppiaar.ac.in',
+        user_type: 'STUDENT',
+        account_status: 'ACTIVE',
+        linked_student: { department_code: 'CSE', program_code: 'BTECH' },
+        organization_memberships: [],
+      },
+      [
+        {
+          permission_code: 'staff:profile:read',
+          scope_type: 'SCHOOL',
+          scopes: [{ role_code: 'DEAN', scope_type: 'SCHOOL' }],
+        },
+      ]
+    );
+
+    expect(deanCtx.availableWorkspaces).toContain('DEAN');
+    expect(deanCtx.workspaceRole).toBe('DEAN');
+  });
+
   it('filters out unauthorized widgets when permission is absent', () => {
     const visible = filterPermittedWidgets(
       [

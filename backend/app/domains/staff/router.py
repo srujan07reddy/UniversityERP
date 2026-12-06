@@ -7,6 +7,7 @@ from app.core.logging import get_correlation_id
 from app.database.dependencies import get_db
 from app.domains.staff.schemas import (
     StaffCreate,
+    StaffCrossSchoolFacultyResponse,
     StaffDepartmentAffiliationCreate,
     StaffDepartmentAffiliationResponse,
     StaffDepartmentTransfer,
@@ -21,6 +22,7 @@ from app.domains.staff.schemas import (
     StaffUpdate,
 )
 from app.domains.staff.services import StaffService
+from app.platform.access_control.enforcement import AuthorizationContext, require_permission
 from app.schemas.response import APIResponse, MessageResponse, PaginatedResponse, PaginationMetadata
 
 router = APIRouter(prefix="/staff", tags=["Staff Identity & Human Resources"])
@@ -70,6 +72,7 @@ async def list_staff(
     staff_type: Optional[str] = Query(None, description="Filter by staff type (TEACHING, NON_TEACHING, etc.)"),
     employment_status: Optional[str] = Query(None, description="Filter by status (ACTIVE, ON_LEAVE, etc.)"),
     search: Optional[str] = Query(None, description="Search by name, employee code, or designation"),
+    authz: AuthorizationContext = Depends(require_permission("staff:profile:read")),
     service: StaffService = Depends(get_staff_service),
 ) -> PaginatedResponse[StaffResponse]:
     offset = (page - 1) * page_size
@@ -81,12 +84,33 @@ async def list_staff(
         staff_type=staff_type,
         employment_status=employment_status,
         search=search,
+        scope_filter=authz.scope_filter,
     )
     metadata = PaginationMetadata.create(page=page, page_size=page_size, total_items=total)
     return PaginatedResponse(
         success=True,
         data=[StaffResponse.model_validate(item) for item in items],
         pagination=metadata,
+        request_id=request.headers.get("X-Request-ID") or get_correlation_id(),
+    )
+
+
+@router.get(
+    "/cross-school-faculty",
+    response_model=APIResponse[List[StaffCrossSchoolFacultyResponse]],
+    status_code=status.HTTP_200_OK,
+    summary="List Cross-School Faculty Candidates",
+)
+async def list_cross_school_faculty(
+    request: Request,
+    authz: AuthorizationContext = Depends(require_permission("staff:profile:cross-school-read")),
+    service: StaffService = Depends(get_staff_service),
+) -> APIResponse[List[StaffCrossSchoolFacultyResponse]]:
+    items = await service.list_cross_school_faculty(scope_filter=authz.scope_filter)
+    return APIResponse(
+        success=True,
+        data=items,
+        message=f"Retrieved {len(items)} cross-school faculty candidates.",
         request_id=request.headers.get("X-Request-ID") or get_correlation_id(),
     )
 
@@ -100,9 +124,10 @@ async def list_staff(
 async def get_staff(
     staff_id: uuid.UUID,
     request: Request,
+    authz: AuthorizationContext = Depends(require_permission("staff:profile:read")),
     service: StaffService = Depends(get_staff_service),
 ) -> APIResponse[StaffResponse]:
-    staff = await service.get_staff(staff_id)
+    staff = await service.get_staff(staff_id, scope_filter=authz.scope_filter)
     return APIResponse(
         success=True,
         data=StaffResponse.model_validate(staff),
@@ -119,9 +144,10 @@ async def get_staff(
 async def get_staff_detail(
     staff_id: uuid.UUID,
     request: Request,
+    authz: AuthorizationContext = Depends(require_permission("staff:profile:read")),
     service: StaffService = Depends(get_staff_service),
 ) -> APIResponse[StaffDetailResponse]:
-    staff = await service.get_staff_detail(staff_id)
+    staff = await service.get_staff_detail(staff_id, scope_filter=authz.scope_filter)
     return APIResponse(
         success=True,
         data=StaffDetailResponse.model_validate(staff),

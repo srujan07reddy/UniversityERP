@@ -94,11 +94,44 @@ export interface EffectivePermissionItem {
   scope_unit_name?: string | null;
   role_code?: string;
   via_delegation?: boolean;
+  scopes?: Array<{
+    role_code: string;
+    scope_type: string;
+    scope_unit_id?: string | null;
+    scope_unit_name?: string | null;
+  }>;
 }
 
 export interface UserEffectiveScopesResponse {
   user_id: string;
   effective_permissions: EffectivePermissionItem[];
+}
+
+export type ProfileFieldType = 'text' | 'textarea' | 'number' | 'date' | 'email' | 'phone' | 'select' | 'boolean';
+
+export interface ProfileFormField {
+  key: string;
+  label: string;
+  field_type: ProfileFieldType;
+  enabled: boolean;
+  required: boolean;
+  custom: boolean;
+  options: string[];
+  order: number;
+}
+
+export type ProfileFieldConfigurationInput = Omit<ProfileFormField, 'custom'>;
+
+export interface ProfileRole {
+  code: string;
+  name: string;
+}
+
+export interface ProfileFormResponse {
+  role_code: string;
+  role_name: string;
+  fields: ProfileFormField[];
+  values: Record<string, unknown>;
 }
 
 export interface NotificationDeliveryLog {
@@ -221,10 +254,23 @@ export interface StaffLeaveRequestResponse {
   start_date: string;
   end_date: string;
   reason: string;
+  od_reason_label?: string | null;
+  od_reason_other: boolean;
+  proof_file_name?: string | null;
+  proof_content_type?: string | null;
+  proof_size_bytes?: number | null;
   status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  requester_role: string;
+  current_approver_role?: string | null;
   decision_reason?: string | null;
   reviewed_by_id?: string | null;
   reviewed_at?: string | null;
+  approvals: Array<{
+    stage_role: string;
+    decision: string;
+    decision_reason?: string | null;
+    created_at: string;
+  }>;
   created_at: string;
   updated_at: string;
 }
@@ -234,6 +280,346 @@ export interface StaffLeaveRequestInput {
   start_date: string;
   end_date: string;
   reason: string;
+  od_reason_id?: string;
+  od_reason_other?: boolean;
+}
+
+export interface StudentOnDutyRequestResponse {
+  id: string;
+  student_id: string;
+  admission_number: string;
+  student_name: string;
+  section_id: string;
+  section_name: string;
+  department_id: string;
+  school_id?: string | null;
+  start_date: string;
+  end_date: string;
+  reason: string;
+  od_reason_label?: string | null;
+  od_reason_other: boolean;
+  proof_file_name?: string | null;
+  proof_content_type?: string | null;
+  proof_size_bytes?: number | null;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  current_stage?: 'CLASS_COORDINATOR' | 'HOD' | 'DEAN' | null;
+  actions: Array<{
+    stage: string;
+    decision: string;
+    remarks?: string | null;
+    created_at: string;
+  }>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StudentOnDutyRequestInput {
+  start_date: string;
+  end_date: string;
+  reason: string;
+  od_reason_id?: string;
+  od_reason_other?: boolean;
+}
+
+export interface OnDutyReason {
+  id: string;
+  school_id: string;
+  label: string;
+  is_active: boolean;
+}
+
+export interface OnDutyReasonSchool {
+  school_id: string;
+  school_name: string;
+}
+
+export interface OnDutyReasonAdminDirectory {
+  schools: OnDutyReasonSchool[];
+  reasons: OnDutyReason[];
+}
+
+export interface ClassCoordinatorFaculty {
+  staff_id: string;
+  staff_code: string;
+  name: string;
+  designation: string;
+  department_id: string;
+  assigned_section_id?: string | null;
+}
+
+export interface ClassCoordinatorSection {
+  section_id: string;
+  batch_id: string;
+  department_id: string;
+  section_name: string;
+  capacity: number;
+  batch_name: string;
+  program_name: string;
+  department_name: string;
+  coordinator_staff_id?: string | null;
+  coordinator_staff_code?: string | null;
+  coordinator_name?: string | null;
+}
+
+export interface ClassCoordinatorBatch {
+  batch_id: string;
+  batch_name: string;
+  program_id: string;
+  program_name: string;
+  department_name: string;
+  academic_year_id?: string | null;
+  current_semester_number: number;
+  total_semesters: number;
+}
+
+export interface ClassCoordinatorDirectory {
+  sections: ClassCoordinatorSection[];
+  batches: ClassCoordinatorBatch[];
+  faculty: ClassCoordinatorFaculty[];
+}
+
+export interface ClassSectionInput {
+  batch_id: string;
+  section_name: string;
+  capacity?: number;
+}
+
+export interface ClassSectionUpdate {
+  section_name: string;
+  capacity: number;
+}
+
+export interface AcademicSemester {
+  id: string;
+  academic_year_id: string;
+  semester_number: number;
+  semester_name: string;
+  semester_type: string;
+  status: string;
+}
+
+export interface CourseCatalogItem {
+  id: string;
+  department_id: string;
+  course_code: string;
+  course_name: string;
+  credits: number;
+  status: string;
+}
+
+export interface CourseOfferingInput {
+  offering_code: string;
+  academic_year_id: string;
+  semester_id: string;
+  course_id: string;
+  department_id: string;
+  section_id: string;
+  faculty_id: string;
+  max_capacity: number;
+}
+
+export interface ClassCoordinatorRosterStudent {
+  student_id: string;
+  admission_number: string;
+  register_number?: string | null;
+  roll_number?: string | null;
+  first_name: string;
+  middle_name?: string | null;
+  last_name: string;
+  current_semester: number;
+  student_status: string;
+}
+
+export interface ClassCoordinatorRoster {
+  section?: ClassCoordinatorSection | null;
+  students: ClassCoordinatorRosterStudent[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface ClassCoordinatorStudentDetail {
+  id: string;
+  user_id?: string | null;
+  admission_number: string;
+  register_number?: string | null;
+  roll_number?: string | null;
+  first_name: string;
+  middle_name?: string | null;
+  last_name: string;
+  date_of_birth: string;
+  gender: string;
+  blood_group?: string | null;
+  nationality: string;
+  religion?: string | null;
+  community?: string | null;
+  caste?: string | null;
+  aadhar_number?: string | null;
+  personal_email?: string | null;
+  institutional_email?: string | null;
+  phone_number?: string | null;
+  emergency_contact_name?: string | null;
+  emergency_contact_phone?: string | null;
+  emergency_contact_relationship?: string | null;
+  permanent_address?: string | null;
+  current_address?: string | null;
+  father_name?: string | null;
+  father_phone?: string | null;
+  father_occupation?: string | null;
+  mother_name?: string | null;
+  mother_phone?: string | null;
+  mother_occupation?: string | null;
+  guardian_name?: string | null;
+  guardian_phone?: string | null;
+  department_id: string;
+  program_id: string;
+  batch_id?: string | null;
+  section_id?: string | null;
+  admission_date: string;
+  admission_category: string;
+  current_semester: number;
+  student_status: string;
+  status_change_date?: string | null;
+  status_reason?: string | null;
+  extra_data?: Record<string, unknown> | null;
+  created_at: string;
+  updated_at: string;
+  academic_records: Array<{
+    id: string;
+    student_id: string;
+    qualification: string;
+    institution_name: string;
+    board_or_university: string;
+    year_of_passing: number;
+    percentage_or_cgpa: string;
+    register_number?: string | null;
+    stream_or_specialization?: string | null;
+    remarks?: string | null;
+    created_at: string;
+    updated_at: string;
+  }>;
+  enrollments: Array<{
+    id: string;
+    student_id: string;
+    academic_year_id: string;
+    semester_id?: string | null;
+    program_id: string;
+    batch_id?: string | null;
+    section_id?: string | null;
+    semester_number: number;
+    enrollment_date: string;
+    enrollment_status: string;
+    remarks?: string | null;
+    created_at: string;
+    updated_at: string;
+  }>;
+  lifecycle_events: Array<{
+    id: string;
+    student_id: string;
+    event_type: string;
+    previous_status?: string | null;
+    new_status?: string | null;
+    reason?: string | null;
+    performed_by_id?: string | null;
+    metadata_json?: Record<string, unknown> | null;
+    created_at: string;
+  }>;
+}
+
+export interface StaffDirectoryEntry {
+  id: string;
+  user_id?: string | null;
+  staff_id: string;
+  employee_code?: string;
+  school_id?: string | null;
+  department_id: string;
+  first_name: string;
+  middle_name?: string | null;
+  last_name: string;
+  designation?: string | null;
+  staff_type: string;
+  employment_status?: string;
+  institutional_email?: string | null;
+  phone_number?: string | null;
+}
+
+export interface StaffDetailResponse extends StaffDirectoryEntry {
+  biometric_id?: string | null;
+  date_of_birth: string;
+  gender: string;
+  blood_group?: string | null;
+  nationality: string;
+  pan_number?: string | null;
+  aadhar_number?: string | null;
+  personal_email?: string | null;
+  emergency_contact_name?: string | null;
+  emergency_contact_phone?: string | null;
+  emergency_contact_relationship?: string | null;
+  permanent_address?: string | null;
+  current_address?: string | null;
+  employment_type: string;
+  highest_qualification?: string | null;
+  specialization_area?: string | null;
+  date_of_joining: string;
+  probation_end_date?: string | null;
+  date_of_relieving?: string | null;
+  relieving_reason?: string | null;
+  notice_period_days: number;
+  status_change_date?: string | null;
+  status_reason?: string | null;
+  extra_data?: Record<string, unknown> | null;
+  qualifications: Array<{
+    id: string;
+    degree: string;
+    discipline_or_field: string;
+    institution_name: string;
+    board_or_university: string;
+    year_of_passing: number;
+    percentage_or_cgpa?: string | null;
+    certificate_url?: string | null;
+    remarks?: string | null;
+  }>;
+  experience_records: Array<{
+    id: string;
+    organization_name: string;
+    designation: string;
+    experience_type: string;
+    start_date: string;
+    end_date?: string | null;
+    roles_and_responsibilities?: string | null;
+    relieving_reason?: string | null;
+  }>;
+  department_affiliations: Array<{
+    id: string;
+    department_id: string;
+    affiliation_type: string;
+    role_title?: string | null;
+    start_date: string;
+    end_date?: string | null;
+    is_active: boolean;
+    remarks?: string | null;
+  }>;
+  lifecycle_events: Array<{
+    id: string;
+    event_type: string;
+    previous_status?: string | null;
+    new_status?: string | null;
+    reason?: string | null;
+    performed_by_id?: string | null;
+    metadata_json?: Record<string, unknown> | null;
+    created_at: string;
+  }>;
+}
+
+export interface CrossSchoolFacultyCandidate {
+  id: string;
+  staff_id: string;
+  first_name: string;
+  last_name: string;
+  designation: string;
+  staff_type: string;
+  department_id: string;
+  school_id: string;
 }
 
 export interface CourseOfferingResponse {
@@ -243,6 +629,8 @@ export interface CourseOfferingResponse {
   semester_id: string;
   course_id: string;
   department_id: string;
+  section_id?: string | null;
+  faculty_id?: string | null;
   max_capacity: number;
   status: string;
   timetable_slots: TimetableSlotResponse[];

@@ -1,6 +1,7 @@
 import uuid
 from datetime import date
 from typing import Any, Dict, List, Optional, Sequence, Tuple
+from sqlalchemy import and_, false, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import BadRequestException, ConflictException, NotFoundException
@@ -24,10 +25,12 @@ from app.domains.staff.schemas import (
     StaffDepartmentTransfer,
     StaffDesignationUpdate,
     StaffExperienceCreate,
+    StaffCrossSchoolFacultyResponse,
     StaffQualificationCreate,
     StaffStatusUpdate,
     StaffUpdate,
 )
+from app.platform.access_control.scope_filter import ScopeQueryFilter
 from app.platform.organization.models import OrganizationalUnit
 
 
@@ -145,14 +148,72 @@ class StaffService:
         fresh = await self.staff_repo.get_with_relations(staff.id)
         return fresh or staff
 
-    async def get_staff(self, staff_id: uuid.UUID) -> Staff:
-        staff = await self.staff_repo.get_by_id(staff_id)
+    @staticmethod
+    def _apply_staff_scope(
+        stmt,
+        scope_filter: Optional[ScopeQueryFilter],
+        unit_ids: set[uuid.UUID],
+        school_ids: set[uuid.UUID],
+    ):
+        if scope_filter is None or scope_filter.is_unrestricted:
+            return stmt
+        clauses = []
+        if school_ids:
+            clauses.append(Staff.school_id.in_(school_ids))
+        department_ids = unit_ids
+        if department_ids:
+            department_clause = Staff.department_id.in_(department_ids)
+            if school_ids:
+                department_clause = and_(
+                    department_clause,
+                    or_(Staff.school_id.is_(None), Staff.school_id.in_(school_ids)),
+                )
+            clauses.append(department_clause)
+        if scope_filter.personal_user_id is not None:
+            clauses.append(Staff.user_id == scope_filter.personal_user_id)
+        return stmt.where(or_(*clauses)) if clauses else stmt.where(false())
+
+    async def _staff_scope_modifier(self, scope_filter: Optional[ScopeQueryFilter]):
+        if scope_filter is None or scope_filter.is_unrestricted:
+            return lambda stmt: stmt
+        unit_ids = scope_filter.all_unit_ids
+        school_ids: set[uuid.UUID] = set()
+        if unit_ids:
+            result = await self.session.execute(
+                select(OrganizationalUnit.id).where(
+                    OrganizationalUnit.id.in_(unit_ids),
+                    OrganizationalUnit.unit_type == "SCHOOL",
+                )
+            )
+            school_ids = set(result.scalars().all())
+        return lambda stmt: self._apply_staff_scope(stmt, scope_filter, unit_ids, school_ids)
+
+    async def get_staff(
+        self,
+        staff_id: uuid.UUID,
+        *,
+        scope_filter: Optional[ScopeQueryFilter] = None,
+    ) -> Staff:
+        stmt_modifier = await self._staff_scope_modifier(scope_filter)
+        staff = await self.staff_repo.get_by_id_scoped(
+            staff_id,
+            stmt_modifier=stmt_modifier,
+        )
         if not staff:
             raise NotFoundException(f"Staff member with ID {staff_id} not found.")
         return staff
 
-    async def get_staff_detail(self, staff_id: uuid.UUID) -> Staff:
-        staff = await self.staff_repo.get_with_relations(staff_id)
+    async def get_staff_detail(
+        self,
+        staff_id: uuid.UUID,
+        *,
+        scope_filter: Optional[ScopeQueryFilter] = None,
+    ) -> Staff:
+        stmt_modifier = await self._staff_scope_modifier(scope_filter)
+        staff = await self.staff_repo.get_with_relations_scoped(
+            staff_id,
+            stmt_modifier=stmt_modifier,
+        )
         if not staff:
             raise NotFoundException(f"Staff member with ID {staff_id} not found.")
         return staff
@@ -167,7 +228,9 @@ class StaffService:
         staff_type: Optional[str] = None,
         employment_status: Optional[str] = None,
         search: Optional[str] = None,
+        scope_filter: Optional[ScopeQueryFilter] = None,
     ) -> Tuple[Sequence[Staff], int]:
+        stmt_modifier = await self._staff_scope_modifier(scope_filter)
         return await self.staff_repo.list_staff(
             offset=offset,
             limit=limit,
@@ -176,12 +239,28 @@ class StaffService:
             staff_type=staff_type,
             employment_status=employment_status,
             search=search,
+            stmt_modifier=stmt_modifier,
         )
+
+    async def list_cross_school_faculty(
+        self,
+        *,
+        scope_filter: ScopeQueryFilter,
+    ) -> List[StaffCrossSchoolFacultyResponse]:
+        staff_rows = await self.staff_repo.list_cross_school_faculty(scope_filter)
+        return [StaffCrossSchoolFacultyResponse.model_validate(row) for row in staff_rows]
 
     async def update_staff(self, staff_id: uuid.UUID, data: StaffUpdate) -> Staff:
         staff = await self.get_staff(staff_id)
 
         update_dict = data.model_dump(exclude_unset=True)
+
+        if update_dict.get("school_id") is not None:
+            school = await self.session.get(OrganizationalUnit, update_dict["school_id"])
+            if not school:
+                raise NotFoundException(f"School unit with ID {update_dict['school_id']} not found.")
+            if school.unit_type != "SCHOOL":
+                raise BadRequestException("school_id must reference a SCHOOL organizational unit.")
 
         if "biometric_id" in update_dict and update_dict["biometric_id"]:
             norm_bio = update_dict["biometric_id"].strip().upper()

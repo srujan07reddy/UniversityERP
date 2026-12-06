@@ -20,11 +20,21 @@ type DirectoryView = 'staff' | 'students';
 type RoleToggle = 'ALL' | 'HOD' | 'DEAN';
 type SortBy = 'school' | 'name' | 'id' | 'designation' | 'role';
 
+const DetailField: React.FC<{ label: string; value: React.ReactNode }> = ({ label, value }) => (
+  <div className="min-w-0">
+    <p className="text-[var(--text-secondary)]">{label}</p>
+    <p className="break-words font-medium text-[var(--text-primary)]">{value === '' ? '—' : value ?? '—'}</p>
+  </div>
+);
+
 export const DirectoryPage: React.FC = () => {
-  const { hasPermission } = useAuth();
+  const { hasPermission, portalContext } = useAuth();
   const { pushToast } = useToast();
   const queryClient = useQueryClient();
   const canOverrideSod = hasPermission('access:role:manage');
+  const isSchoolDean = portalContext.workspaceRole === 'DEAN' || hasPermission('staff:leave:read');
+  const canEditStaff = hasPermission('staff:profile:update');
+  const canAssignRoles = hasPermission('access:assignment:create');
 
   const [view, setView] = useState<DirectoryView>('staff');
   const [schoolFilter, setSchoolFilter] = useState<string>('ALL');
@@ -40,9 +50,20 @@ export const DirectoryPage: React.FC = () => {
   const [sodOverrideReason, setSodOverrideReason] = useState('');
   const [showSodOverride, setShowSodOverride] = useState(false);
 
-  const { data: staffList = [], isLoading: loadingStaff } = useQuery({
+  const { data: staffList = [], isLoading: loadingStaff, isError: staffLoadFailed, error: staffLoadError } = useQuery({
     queryKey: ['staff', 'assignable'],
     queryFn: () => authService.listStaff(),
+  });
+
+  const {
+    data: selectedStaffDetail,
+    isLoading: loadingStaffDetail,
+    isError: staffDetailFailed,
+    error: staffDetailError,
+  } = useQuery({
+    queryKey: ['staff', 'detail', selectedStaffId],
+    queryFn: () => authService.getStaffDetail(selectedStaffId),
+    enabled: Boolean(selectedStaffId && view === 'staff'),
   });
 
   const { data: studentsList = [], isLoading: loadingStudents } = useQuery({
@@ -74,6 +95,16 @@ export const DirectoryPage: React.FC = () => {
   });
 
   const schools = (Array.isArray(orgUnits) ? orgUnits : []).filter((u) => u.unit_type === 'SCHOOL');
+  const getStaffSchoolId = (staff: { school_id?: string | null; department_id?: string | null }) => {
+    if (staff.school_id) return staff.school_id;
+    let unit = orgUnits.find((candidate) => candidate.id === staff.department_id);
+    const visited = new Set<string>();
+    while (unit && unit.unit_type !== 'SCHOOL' && unit.parent_unit_id && !visited.has(unit.id)) {
+      visited.add(unit.id);
+      unit = orgUnits.find((candidate) => candidate.id === unit?.parent_unit_id);
+    }
+    return unit?.unit_type === 'SCHOOL' ? unit.id : '';
+  };
 
   const updateDesignationMutation = useMutation({
     mutationFn: async ({ staffId, designation }: { staffId: string; designation: string }) =>
@@ -164,9 +195,9 @@ export const DirectoryPage: React.FC = () => {
         });
       }
       const currentStaff = (Array.isArray(staffList) ? staffList : []).find((s) => s.id === staffId);
-      const currentDeptId = (currentStaff as { department_id?: string | null } | undefined)?.department_id || '';
+      const currentSchoolId = currentStaff?.school_id || '';
       await authService.updateStaff(staffId, {
-        department_id: schoolId && schoolId !== currentDeptId ? schoolId : undefined,
+        school_id: schoolId && schoolId !== currentSchoolId ? schoolId : undefined,
         designation,
       });
       return { replaceAssignmentIds };
@@ -333,8 +364,7 @@ export const DirectoryPage: React.FC = () => {
       const empStatus = (s as { employment_status?: string }).employment_status;
       if (empStatus === 'TERMINATED' || empStatus === 'INACTIVE') return false;
       if (schoolFilter !== 'ALL') {
-        const deptId = (s as { department_id?: string | null }).department_id;
-        if (deptId !== schoolFilter) return false;
+        if (getStaffSchoolId(s) !== schoolFilter) return false;
       }
       if (designationFilter !== 'ALL') {
         if ((s.designation || '').toLowerCase() !== designationFilter.toLowerCase()) return false;
@@ -347,9 +377,7 @@ export const DirectoryPage: React.FC = () => {
         const fullName = `${s.first_name} ${s.last_name}`.toLowerCase();
         const desig = (s.designation || '').toLowerCase();
         const roleText = getRoleLabel(s.user_id).toLowerCase();
-        const schoolName = (
-          orgUnits.find((u) => u.id === (s as { department_id?: string | null }).department_id)?.name || ''
-        ).toLowerCase();
+        const schoolName = (orgUnits.find((u) => u.id === getStaffSchoolId(s))?.name || '').toLowerCase();
         const email = ((s as { institutional_email?: string | null }).institutional_email || '').toLowerCase();
         const phone = ((s as { phone_number?: string | null }).phone_number || '').toLowerCase();
         if (
@@ -381,14 +409,14 @@ export const DirectoryPage: React.FC = () => {
       if (sortBy === 'role') {
         return getRoleLabel(a.user_id).localeCompare(getRoleLabel(b.user_id));
       }
-      const unitA = orgUnits.find((u) => u.id === (a as { department_id?: string | null }).department_id)?.name || '';
-      const unitB = orgUnits.find((u) => u.id === (b as { department_id?: string | null }).department_id)?.name || '';
+      const unitA = orgUnits.find((u) => u.id === getStaffSchoolId(a))?.name || '';
+      const unitB = orgUnits.find((u) => u.id === getStaffSchoolId(b))?.name || '';
       return unitA.localeCompare(unitB);
     });
 
   const selectedStaff = filteredStaff.find((s) => s.id === selectedStaffId) || null;
   const selectedStaffUnit = selectedStaff
-    ? orgUnits.find((u) => u.id === (selectedStaff as { department_id?: string | null }).department_id)
+    ? orgUnits.find((u) => u.id === getStaffSchoolId(selectedStaff))
     : null;
 
   return (
@@ -397,7 +425,9 @@ export const DirectoryPage: React.FC = () => {
         <div>
           <h2 className="text-lg font-semibold text-[var(--text-primary)]">Staff & Student Directory</h2>
           <p className="text-xs text-[var(--text-secondary)]">
-            Click any row to open full details, edit designation, or assign roles.
+            {isSchoolDean
+              ? 'View the full profiles and employment dossiers of staff associated with your school.'
+              : 'Click any row to open full details, edit designation, or assign roles.'}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -417,7 +447,9 @@ export const DirectoryPage: React.FC = () => {
           <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
             <div>
               <CardTitle>Faculty & Staff Sheet</CardTitle>
-              <CardDescription>Click a row to inspect or edit</CardDescription>
+              <CardDescription>
+                {isSchoolDean ? 'Staff associated with your assigned school_id' : 'Click a row to inspect or edit'}
+              </CardDescription>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <input
@@ -442,20 +474,22 @@ export const DirectoryPage: React.FC = () => {
                 <option value="role">Sort: Role</option>
               </select>
 
-              <select
-                id="directory-school-filter"
-                name="school_filter"
-                value={schoolFilter}
-                onChange={(e) => setSchoolFilter(e.target.value)}
-                className="h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs text-[var(--text-primary)]"
-              >
-                <option value="ALL">All Schools</option>
-                {schools.map((sch) => (
-                  <option key={sch.id} value={sch.id}>
-                    {sch.name} ({sch.code})
-                  </option>
-                ))}
-              </select>
+              {!isSchoolDean && (
+                <select
+                  id="directory-school-filter"
+                  name="school_filter"
+                  value={schoolFilter}
+                  onChange={(e) => setSchoolFilter(e.target.value)}
+                  className="h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs text-[var(--text-primary)]"
+                >
+                  <option value="ALL">All Schools</option>
+                  {schools.map((sch) => (
+                    <option key={sch.id} value={sch.id}>
+                      {sch.name} ({sch.code})
+                    </option>
+                  ))}
+                </select>
+              )}
 
               <select
                 id="directory-designation-filter"
@@ -487,7 +521,7 @@ export const DirectoryPage: React.FC = () => {
                 ))}
               </div>
 
-              {filteredStaff.length > 0 && (
+              {!isSchoolDean && filteredStaff.length > 0 && (
                 <Button
                   type="button"
                   size="sm"
@@ -504,6 +538,10 @@ export const DirectoryPage: React.FC = () => {
           <CardContent>
             {loadingStaff ? (
               <p className="text-xs text-[var(--text-secondary)]">Loading staff sheet...</p>
+            ) : staffLoadFailed ? (
+              <p className="text-xs text-red-600">
+                {staffLoadError instanceof Error ? staffLoadError.message : 'Unable to load staff directory.'}
+              </p>
             ) : filteredStaff.length === 0 ? (
               <p className="text-xs text-[var(--text-secondary)]">No staff match the selected filters.</p>
             ) : (
@@ -529,9 +567,7 @@ export const DirectoryPage: React.FC = () => {
                       const isHod = Boolean(s.user_id && hodUserIds.has(s.user_id));
                       const isDean = Boolean(s.user_id && deanUserIds.has(s.user_id));
                       const roleLabel = getRoleLabel(s.user_id);
-                      const schoolObj = orgUnits.find(
-                        (u) => u.id === (s as { department_id?: string | null }).department_id
-                      );
+                      const schoolObj = orgUnits.find((u) => u.id === getStaffSchoolId(s));
                       return (
                         <tr
                           key={s.id}
@@ -541,7 +577,6 @@ export const DirectoryPage: React.FC = () => {
                               s.designation && s.designation !== 'Faculty' && s.designation !== 'Unassigned'
                                 ? s.designation
                                 : 'Professor';
-                            const staffDeptId = (s as { department_id?: string | null }).department_id || '';
                             const currentRole = isDean ? 'DEAN' : isHod ? 'HOD' : coeUserIds.has(s.user_id || '') ? 'COE' : 'FACULTY';
                             setSelectedStaffId(s.id);
                             setEditDesigByStaff((prev) => ({
@@ -550,7 +585,7 @@ export const DirectoryPage: React.FC = () => {
                             }));
                             setEditSchoolByStaff((prev) => ({
                               ...prev,
-                              [s.id]: prev[s.id] || staffDeptId,
+                              [s.id]: prev[s.id] || getStaffSchoolId(s),
                             }));
                             setEditRoleByStaff((prev) => ({
                               ...prev,
@@ -563,7 +598,7 @@ export const DirectoryPage: React.FC = () => {
                             {s.first_name} {s.last_name}
                           </td>
                           <td className="px-3 py-2.5 text-[var(--text-secondary)]">
-                            {schoolObj ? `${schoolObj.code}` : '—'}
+                            {schoolObj ? `${schoolObj.code}` : isSchoolDean ? 'Not linked' : '—'}
                           </td>
                           <td className="px-3 py-2.5">
                             <Badge variant="neutral">
@@ -576,6 +611,7 @@ export const DirectoryPage: React.FC = () => {
                           <td className="px-3 py-2.5 text-[var(--text-secondary)]">{phone}</td>
                           <td className="px-3 py-2.5 text-[var(--text-secondary)]">{email}</td>
                           <td className="px-3 py-2.5 text-right">
+                            {!isSchoolDean && (
                             <Button
                               type="button"
                               size="sm"
@@ -592,6 +628,7 @@ export const DirectoryPage: React.FC = () => {
                               <Trash2 className="h-3.5 w-3.5 text-red-600" />
                               Delete
                             </Button>
+                            )}
                           </td>
                         </tr>
                       );
@@ -666,48 +703,149 @@ export const DirectoryPage: React.FC = () => {
         title={selectedStaff ? `${selectedStaff.first_name} ${selectedStaff.last_name}` : 'Staff Details'}
       >
         {selectedStaff && (
-          <div className="space-y-4 text-xs">
-            <div className="grid grid-cols-2 gap-3 rounded-xl bg-[var(--bg-muted)]/40 p-3">
-              <div>
-                <p className="text-[var(--text-secondary)]">Staff ID</p>
-                <p className="font-semibold text-[var(--text-primary)]">
-                  {(selectedStaff as { staff_id?: string }).staff_id || selectedStaff.employee_code}
-                </p>
-              </div>
-              <div>
-                <p className="text-[var(--text-secondary)]">School</p>
-                <p className="font-semibold text-[var(--text-primary)]">
-                  {selectedStaffUnit ? `${selectedStaffUnit.name} (${selectedStaffUnit.code})` : '—'}
-                </p>
-              </div>
-              <div>
-                <p className="text-[var(--text-secondary)]">Phone Number</p>
-                <p className="font-semibold text-[var(--text-primary)]">
-                  {(selectedStaff as { phone_number?: string | null }).phone_number || '—'}
-                </p>
-              </div>
-              <div>
-                <p className="text-[var(--text-secondary)]">Mail ID</p>
-                <p className="font-semibold text-[var(--text-primary)]">
-                  {(selectedStaff as { institutional_email?: string | null }).institutional_email || '—'}
-                </p>
-              </div>
-            </div>
+          <div className="max-h-[70vh] space-y-4 overflow-y-auto pr-1 text-xs">
+            {loadingStaffDetail ? (
+              <p className="py-6 text-center text-[var(--text-secondary)]">Loading full staff dossier...</p>
+            ) : staffDetailFailed ? (
+              <p className="py-6 text-red-600">
+                {staffDetailError instanceof Error ? staffDetailError.message : 'Unable to load full staff dossier.'}
+              </p>
+            ) : selectedStaffDetail ? (
+              <>
+                <section className="space-y-2 rounded-xl border border-[var(--border-subtle)] p-3">
+                  <h3 className="font-semibold text-[var(--text-primary)]">Identity & Employment</h3>
+                  <div className="grid grid-cols-2 gap-3">
+                    <DetailField label="Staff ID" value={selectedStaffDetail.staff_id} />
+                    <DetailField label="User ID" value={selectedStaffDetail.user_id} />
+                    <DetailField label="Biometric ID" value={selectedStaffDetail.biometric_id} />
+                    <DetailField label="Date of Birth" value={selectedStaffDetail.date_of_birth} />
+                    <DetailField label="Gender" value={selectedStaffDetail.gender} />
+                    <DetailField label="Blood Group" value={selectedStaffDetail.blood_group} />
+                    <DetailField label="Nationality" value={selectedStaffDetail.nationality} />
+                    <DetailField label="PAN" value={selectedStaffDetail.pan_number} />
+                    <DetailField label="Aadhaar" value={selectedStaffDetail.aadhar_number} />
+                    <DetailField label="Staff Type" value={selectedStaffDetail.staff_type} />
+                    <DetailField label="Employment Type" value={selectedStaffDetail.employment_type} />
+                    <DetailField label="Employment Status" value={selectedStaffDetail.employment_status} />
+                    <DetailField label="Designation" value={selectedStaffDetail.designation} />
+                    <DetailField label="Highest Qualification" value={selectedStaffDetail.highest_qualification} />
+                    <DetailField label="Specialization" value={selectedStaffDetail.specialization_area} />
+                    <DetailField label="Department ID" value={selectedStaffDetail.department_id} />
+                    <DetailField
+                      label="School"
+                      value={selectedStaffDetail.school_id
+                        ? `${selectedStaffUnit?.name || 'School'} (${selectedStaffDetail.school_id})`
+                        : selectedStaffUnit?.name || 'Not linked'}
+                    />
+                    <DetailField label="Date Joined" value={selectedStaffDetail.date_of_joining} />
+                    <DetailField label="Probation End" value={selectedStaffDetail.probation_end_date} />
+                    <DetailField label="Date Relieved" value={selectedStaffDetail.date_of_relieving} />
+                    <DetailField label="Relieving Reason" value={selectedStaffDetail.relieving_reason} />
+                    <DetailField label="Notice Period (days)" value={selectedStaffDetail.notice_period_days} />
+                    <DetailField label="Status Change Date" value={selectedStaffDetail.status_change_date} />
+                    <DetailField label="Status Reason" value={selectedStaffDetail.status_reason} />
+                  </div>
+                </section>
 
-            <div className="space-y-2">
-              <p className="font-semibold text-[var(--text-primary)]">Designation</p>
-              <div>
+                <section className="space-y-2 rounded-xl border border-[var(--border-subtle)] p-3">
+                  <h3 className="font-semibold text-[var(--text-primary)]">Contact & Address</h3>
+                  <div className="grid grid-cols-2 gap-3">
+                    <DetailField label="Institutional Email" value={selectedStaffDetail.institutional_email} />
+                    <DetailField label="Personal Email" value={selectedStaffDetail.personal_email} />
+                    <DetailField label="Phone" value={selectedStaffDetail.phone_number} />
+                    <DetailField label="Emergency Contact" value={selectedStaffDetail.emergency_contact_name} />
+                    <DetailField label="Emergency Phone" value={selectedStaffDetail.emergency_contact_phone} />
+                    <DetailField label="Emergency Relationship" value={selectedStaffDetail.emergency_contact_relationship} />
+                    <DetailField label="Permanent Address" value={selectedStaffDetail.permanent_address} />
+                    <DetailField label="Current Address" value={selectedStaffDetail.current_address} />
+                  </div>
+                </section>
+
+                <section className="space-y-2 rounded-xl border border-[var(--border-subtle)] p-3">
+                  <h3 className="font-semibold text-[var(--text-primary)]">Qualifications</h3>
+                  {selectedStaffDetail.qualifications.length ? selectedStaffDetail.qualifications.map((item) => (
+                    <div key={item.id} className="grid grid-cols-2 gap-3 border-t border-[var(--border-subtle)] pt-2">
+                      <DetailField label="Degree" value={item.degree} />
+                      <DetailField label="Field" value={item.discipline_or_field} />
+                      <DetailField label="Institution" value={item.institution_name} />
+                      <DetailField label="Board / University" value={item.board_or_university} />
+                      <DetailField label="Year" value={item.year_of_passing} />
+                      <DetailField label="Grade" value={item.percentage_or_cgpa} />
+                      <DetailField label="Certificate" value={item.certificate_url} />
+                      <DetailField label="Remarks" value={item.remarks} />
+                    </div>
+                  )) : <p className="text-[var(--text-secondary)]">No qualifications recorded.</p>}
+                </section>
+
+                <section className="space-y-2 rounded-xl border border-[var(--border-subtle)] p-3">
+                  <h3 className="font-semibold text-[var(--text-primary)]">Experience</h3>
+                  {selectedStaffDetail.experience_records.length ? selectedStaffDetail.experience_records.map((item) => (
+                    <div key={item.id} className="grid grid-cols-2 gap-3 border-t border-[var(--border-subtle)] pt-2">
+                      <DetailField label="Organization" value={item.organization_name} />
+                      <DetailField label="Designation" value={item.designation} />
+                      <DetailField label="Type" value={item.experience_type} />
+                      <DetailField label="Period" value={`${item.start_date} – ${item.end_date || 'Present'}`} />
+                      <DetailField label="Responsibilities" value={item.roles_and_responsibilities} />
+                      <DetailField label="Relieving Reason" value={item.relieving_reason} />
+                    </div>
+                  )) : <p className="text-[var(--text-secondary)]">No experience records.</p>}
+                </section>
+
+                <section className="space-y-2 rounded-xl border border-[var(--border-subtle)] p-3">
+                  <h3 className="font-semibold text-[var(--text-primary)]">Department Affiliations</h3>
+                  {selectedStaffDetail.department_affiliations.length ? selectedStaffDetail.department_affiliations.map((item) => (
+                    <div key={item.id} className="grid grid-cols-2 gap-3 border-t border-[var(--border-subtle)] pt-2">
+                      <DetailField
+                        label="Department"
+                        value={orgUnits.find((unit) => unit.id === item.department_id)?.name || item.department_id}
+                      />
+                      <DetailField label="Affiliation Type" value={item.affiliation_type} />
+                      <DetailField label="Role Title" value={item.role_title} />
+                      <DetailField label="Period" value={`${item.start_date} – ${item.end_date || 'Current'}`} />
+                      <DetailField label="Active" value={item.is_active ? 'Yes' : 'No'} />
+                      <DetailField label="Remarks" value={item.remarks} />
+                    </div>
+                  )) : <p className="text-[var(--text-secondary)]">No department affiliations.</p>}
+                </section>
+
+                <section className="space-y-2 rounded-xl border border-[var(--border-subtle)] p-3">
+                  <h3 className="font-semibold text-[var(--text-primary)]">Employment History</h3>
+                  {selectedStaffDetail.lifecycle_events.length ? selectedStaffDetail.lifecycle_events.map((item) => (
+                    <div key={item.id} className="space-y-2 border-t border-[var(--border-subtle)] pt-2">
+                      <div className="grid grid-cols-2 gap-3">
+                        <DetailField label="Event" value={item.event_type} />
+                        <DetailField label="Recorded" value={item.created_at} />
+                        <DetailField label="Previous Status" value={item.previous_status} />
+                        <DetailField label="New Status" value={item.new_status} />
+                        <DetailField label="Performed By" value={item.performed_by_id} />
+                        <DetailField label="Reason" value={item.reason} />
+                      </div>
+                      {item.metadata_json && (
+                        <pre className="overflow-x-auto rounded-lg bg-[var(--bg-muted)] p-2 text-[10px]">
+                          {JSON.stringify(item.metadata_json, null, 2)}
+                        </pre>
+                      )}
+                    </div>
+                  )) : <p className="text-[var(--text-secondary)]">No lifecycle events.</p>}
+                </section>
+
+                {selectedStaffDetail.extra_data && Object.keys(selectedStaffDetail.extra_data).length > 0 && (
+                  <section className="space-y-2 rounded-xl border border-[var(--border-subtle)] p-3">
+                    <h3 className="font-semibold text-[var(--text-primary)]">Additional Details</h3>
+                    <pre className="overflow-x-auto rounded-lg bg-[var(--bg-muted)] p-2 text-[10px]">
+                      {JSON.stringify(selectedStaffDetail.extra_data, null, 2)}
+                    </pre>
+                  </section>
+                )}
+              </>
+            ) : null}
+
+            {!isSchoolDean && selectedStaffDetail && canEditStaff && (
+              <div className="space-y-2">
+                <p className="font-semibold text-[var(--text-primary)]">Update Designation</p>
                 <select
-                  value={
-                    editDesigByStaff[selectedStaff.id] && editDesigByStaff[selectedStaff.id] !== 'Faculty'
-                      ? editDesigByStaff[selectedStaff.id]
-                      : selectedStaff.designation && selectedStaff.designation !== 'Faculty'
-                        ? selectedStaff.designation
-                        : 'Professor'
-                  }
-                  onChange={(e) =>
-                    setEditDesigByStaff((prev) => ({ ...prev, [selectedStaff.id]: e.target.value }))
-                  }
+                  value={editDesigByStaff[selectedStaff.id] ?? selectedStaff.designation ?? 'Professor'}
+                  onChange={(e) => setEditDesigByStaff((prev) => ({ ...prev, [selectedStaff.id]: e.target.value }))}
                   className="h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-xs text-[var(--text-primary)]"
                 >
                   <option value="Professor">Professor</option>
@@ -715,9 +853,9 @@ export const DirectoryPage: React.FC = () => {
                   <option value="Assistant Professor">Assistant Professor</option>
                 </select>
               </div>
-            </div>
+            )}
 
-            {selectedStaff.user_id && (
+            {!isSchoolDean && canAssignRoles && selectedStaff.user_id && (
               <div className="space-y-2">
                 <p className="font-semibold text-[var(--text-primary)]">Assign Role & School</p>
                 <div className="flex flex-wrap items-center gap-2">
@@ -748,9 +886,7 @@ export const DirectoryPage: React.FC = () => {
                   >
                     <option value="">Select school...</option>
                     {schools.map((sch) => (
-                      <option key={sch.id} value={sch.id}>
-                        {sch.name} ({sch.code})
-                      </option>
+                      <option key={sch.id} value={sch.id}>{sch.name} ({sch.code})</option>
                     ))}
                   </select>
                 </div>
@@ -788,39 +924,38 @@ export const DirectoryPage: React.FC = () => {
               </div>
             )}
 
-            <div className="flex justify-end border-t border-[var(--border-subtle)] pt-3">
-              <Button
-                type="button"
-                size="sm"
-                variant="primary"
-                loading={updateDesignationMutation.isPending || addRoleMutation.isPending}
-                onClick={async () => {
-                  const designation =
-                    editDesigByStaff[selectedStaff.id] && editDesigByStaff[selectedStaff.id] !== 'Faculty'
-                      ? editDesigByStaff[selectedStaff.id]
-                      : 'Professor';
-                  if (selectedStaff.user_id) {
-                    await addRoleMutation.mutateAsync({
-                      staffId: selectedStaff.id,
-                      userId: selectedStaff.user_id,
-                      roleCode: editRoleByStaff[selectedStaff.id] ?? 'FACULTY',
-                      schoolId: editSchoolByStaff[selectedStaff.id] ?? '',
-                      designation,
-                      allowSodOverride: canOverrideSod && allowSodOverride,
-                      sodOverrideReason,
-                    });
-                  } else {
-                    await updateDesignationMutation.mutateAsync({
-                      staffId: selectedStaff.id,
-                      designation,
-                    });
-                  }
-                }}
-                disabled={allowSodOverride && sodOverrideReason.trim().length < 5}
-              >
-                Save
-              </Button>
-            </div>
+            {!isSchoolDean && (canEditStaff || (canAssignRoles && selectedStaff.user_id)) && (
+              <div className="flex justify-end border-t border-[var(--border-subtle)] pt-3">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="primary"
+                  loading={updateDesignationMutation.isPending || addRoleMutation.isPending}
+                  onClick={async () => {
+                    const designation = editDesigByStaff[selectedStaff.id] ?? selectedStaff.designation ?? 'Professor';
+                    if (selectedStaff.user_id && canAssignRoles) {
+                      await addRoleMutation.mutateAsync({
+                        staffId: selectedStaff.id,
+                        userId: selectedStaff.user_id,
+                        roleCode: editRoleByStaff[selectedStaff.id] ?? 'FACULTY',
+                        schoolId: editSchoolByStaff[selectedStaff.id] ?? '',
+                        designation,
+                        allowSodOverride: canOverrideSod && allowSodOverride,
+                        sodOverrideReason,
+                      });
+                    } else if (canEditStaff) {
+                      await updateDesignationMutation.mutateAsync({
+                        staffId: selectedStaff.id,
+                        designation,
+                      });
+                    }
+                  }}
+                  disabled={allowSodOverride && sodOverrideReason.trim().length < 5}
+                >
+                  Save
+                </Button>
+              </div>
+            )}
           </div>
         )}
       </Modal>

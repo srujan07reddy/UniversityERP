@@ -3,6 +3,7 @@ from app.api.v1.health import router as health_router
 from app.api.v1.endpoints.system import router as system_router
 from app.platform.organization.router import router as organization_router
 from app.platform.identity.router import router as identity_router
+from app.platform.identity.profile_form_router import router as profile_form_router
 from app.platform.identity.auth_router import router as auth_router
 from app.domains.students.router import router as students_router
 from app.domains.staff.router import router as staff_router
@@ -23,6 +24,11 @@ from app.domains.transport.router import router as transport_router
 from app.domains.library.router import router as library_router
 from app.domains.communications.router import router as communications_router
 from app.domains.staff.leave_router import router as staff_leave_router
+from app.domains.students.on_duty_router import (
+    coordinator_router as class_coordinator_router,
+    reason_admin_router as on_duty_reason_admin_router,
+    router as student_on_duty_router,
+)
 
 api_v1_router = APIRouter()
 
@@ -31,6 +37,7 @@ api_v1_router.include_router(health_router)
 api_v1_router.include_router(system_router)
 api_v1_router.include_router(organization_router)
 api_v1_router.include_router(identity_router)
+api_v1_router.include_router(profile_form_router)
 api_v1_router.include_router(auth_router)
 api_v1_router.include_router(access_control_router)
 api_v1_router.include_router(audit_router)
@@ -39,6 +46,9 @@ api_v1_router.include_router(workflows_router)
 api_v1_router.include_router(students_router)
 api_v1_router.include_router(staff_router)
 api_v1_router.include_router(staff_leave_router)
+api_v1_router.include_router(student_on_duty_router)
+api_v1_router.include_router(class_coordinator_router)
+api_v1_router.include_router(on_duty_reason_admin_router)
 api_v1_router.include_router(academics_router)
 api_v1_router.include_router(attendance_router)
 api_v1_router.include_router(examinations_router)

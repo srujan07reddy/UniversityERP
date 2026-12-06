@@ -1,6 +1,6 @@
 import uuid
 from typing import Any, Optional, Sequence, Tuple
-from sqlalchemy import func, or_, select
+from sqlalchemy import false, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -11,6 +11,7 @@ from app.domains.staff.models import (
     StaffLifecycleEvent,
     StaffQualification,
 )
+from app.platform.access_control.scope_filter import ScopeQueryFilter
 from app.domains.staff.schemas import (
     StaffCreate,
     StaffDepartmentAffiliationCreate,
@@ -60,6 +61,30 @@ class StaffRepository(BaseRepository[Staff, StaffCreate, StaffUpdate]):
         result = await self.session.execute(query)
         return result.scalars().first()
 
+    async def get_by_id_scoped(self, staff_id: uuid.UUID, *, stmt_modifier=None) -> Optional[Staff]:
+        query = select(self.model).where(self.model.id == staff_id)
+        if stmt_modifier is not None:
+            query = stmt_modifier(query)
+        result = await self.session.execute(query)
+        return result.scalars().first()
+
+    async def get_with_relations_scoped(self, staff_id: uuid.UUID, *, stmt_modifier=None) -> Optional[Staff]:
+        """Fetch a complete dossier while applying the caller's organizational scope."""
+        query = (
+            select(self.model)
+            .options(
+                selectinload(self.model.qualifications),
+                selectinload(self.model.experience_records),
+                selectinload(self.model.department_affiliations),
+                selectinload(self.model.lifecycle_events),
+            )
+            .where(self.model.id == staff_id)
+        )
+        if stmt_modifier is not None:
+            query = stmt_modifier(query)
+        result = await self.session.execute(query)
+        return result.scalars().first()
+
     async def list_staff(
         self,
         *,
@@ -70,6 +95,7 @@ class StaffRepository(BaseRepository[Staff, StaffCreate, StaffUpdate]):
         staff_type: Optional[str] = None,
         employment_status: Optional[str] = None,
         search: Optional[str] = None,
+        stmt_modifier=None,
     ) -> Tuple[Sequence[Staff], int]:
         """
         List staff members with optional organizational filtering and text search.
@@ -103,6 +129,10 @@ class StaffRepository(BaseRepository[Staff, StaffCreate, StaffUpdate]):
                 query = query.where(f)
                 count_query = count_query.where(f)
 
+        if stmt_modifier is not None:
+            query = stmt_modifier(query)
+            count_query = stmt_modifier(count_query)
+
         total_res = await self.session.execute(count_query)
         total = total_res.scalar() or 0
 
@@ -111,6 +141,22 @@ class StaffRepository(BaseRepository[Staff, StaffCreate, StaffUpdate]):
         items = items_res.scalars().all()
 
         return items, total
+
+    async def list_cross_school_faculty(self, scope_filter: ScopeQueryFilter) -> Sequence[Staff]:
+        query = select(self.model).where(
+            self.model.staff_type == "TEACHING",
+            self.model.employment_status.in_(("ACTIVE", "PROBATION")),
+            self.model.school_id.is_not(None),
+        )
+        if not scope_filter.is_unrestricted:
+            unit_ids = scope_filter.all_unit_ids
+            if not unit_ids:
+                query = query.where(false())
+            else:
+                query = query.where(self.model.school_id.notin_(unit_ids))
+        query = query.order_by(self.model.school_id, self.model.staff_id)
+        result = await self.session.execute(query)
+        return result.scalars().all()
 
 
 class StaffQualificationRepository(BaseRepository[StaffQualification, StaffQualificationCreate, Any]):

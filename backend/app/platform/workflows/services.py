@@ -761,6 +761,9 @@ class WorkflowEngineService:
             instance=instance, wf_ver=wf_ver, task=task, actor_id=actor_id
         )
 
+        if decision == "REJECT" and not (data.remarks or "").strip():
+            raise BadRequestException("A rejection reason is required.")
+
         now = datetime.now(timezone.utc)
         task.version += 1
         task.delegation_id = delegation_id

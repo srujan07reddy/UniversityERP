@@ -252,3 +252,43 @@ When creating a new Dean or Faculty member in **Identity & RBAC** (`/identity`):
 - **Role Assigned:** `73ba6950-77ca-4d08-8728-676bcce2149b` → User `11e4847d-476b-4124-b071-8768fbfffbd5` (Scope: `SCHOOL`)
 - **Role Assigned:** `73ba6950-77ca-4d08-8728-676bcce2149b` → User `e2726393-ff12-4ae8-8657-69dcf9edbebf` (Scope: `SCHOOL`)
 - **Role Assigned:** `c0a7a032-9f5e-43aa-96f6-cd9e9d586ee5` → User `548ebce3-f67e-4eee-afac-4b86353c7d2a` (Scope: `SCHOOL`)
+
+- **User Created:** `usr_1b0e9fb4` | **Email:** `usr_1b0e9fb4@jeppiaar.ac.in` | **Temp Password:** `MyStrongPassword123!`
+
+- **User Created:** `dup_ba5589d4` | **Email:** `dup_ba5589d4@jeppiaar.ac.in` | **Temp Password:** `Password123!`
+
+- **User Created:** `act_1e00abbd` | **Email:** `act_1e00abbd@jeppiaar.ac.in` | **Temp Password:** `Password123!`
+
+- **User Created:** `prof_526d805a` | **Email:** `prof_526d805a@jeppiaar.ac.in` | **Temp Password:** `Password123!`
+
+- **User Created:** `life_4f14d732` | **Email:** `life_4f14d732@jeppiaar.ac.in` | **Temp Password:** `Password123!`
+
+- **User Created:** `pwd_5402965b` | **Email:** `pwd_5402965b@jeppiaar.ac.in` | **Temp Password:** `OldPassword123!`
+
+- **User Created:** `reset_c154a711` | **Email:** `reset_c154a711@jeppiaar.ac.in` | **Temp Password:** `InitialPassword123!`
+
+- **User Created:** `audit_460eba22` | **Email:** `audit_460eba22@jeppiaar.ac.in` | **Temp Password:** `Password123!`
+
+- **User Created:** `usr_d2ef6a75` | **Email:** `usr_d2ef6a75@jeppiaar.ac.in` | **Temp Password:** `MyStrongPassword123!`
+
+- **User Created:** `dup_ea9e7d8b` | **Email:** `dup_ea9e7d8b@jeppiaar.ac.in` | **Temp Password:** `Password123!`
+
+- **User Created:** `act_083464c8` | **Email:** `act_083464c8@jeppiaar.ac.in` | **Temp Password:** `Password123!`
+
+- **User Created:** `prof_42283784` | **Email:** `prof_42283784@jeppiaar.ac.in` | **Temp Password:** `Password123!`
+
+- **User Created:** `life_2f4139c8` | **Email:** `life_2f4139c8@jeppiaar.ac.in` | **Temp Password:** `Password123!`
+
+- **User Created:** `pwd_5bfe610d` | **Email:** `pwd_5bfe610d@jeppiaar.ac.in` | **Temp Password:** `OldPassword123!`
+
+- **User Created:** `reset_8e8f9abe` | **Email:** `reset_8e8f9abe@jeppiaar.ac.in` | **Temp Password:** `InitialPassword123!`
+
+- **User Created:** `audit_171141b9` | **Email:** `audit_171141b9@jeppiaar.ac.in` | **Temp Password:** `Password123!`
+- **Role Assigned:** `547e2e39-4ca3-4f33-9b58-60856bd59452` → User `b76d7371-af1f-447c-a1f1-26041d43ce2a` (Scope: `UNIVERSITY`)
+- **Role Assigned:** `c0a7a032-9f5e-43aa-96f6-cd9e9d586ee5` → User `d0b8f84a-2530-4890-baa9-9024398b3ca6` (Scope: `DEPARTMENT`)
+- **Role Assigned:** `547e2e39-4ca3-4f33-9b58-60856bd59452` → User `04e52f61-fa38-4e43-95ed-223416ca5f64` (Scope: `UNIVERSITY`)
+- **Role Assigned:** `c0a7a032-9f5e-43aa-96f6-cd9e9d586ee5` → User `50508f58-3316-423a-80a9-319d869130c2` (Scope: `DEPARTMENT`)
+- **Role Assigned:** `547e2e39-4ca3-4f33-9b58-60856bd59452` → User `8ade7434-cc23-4314-8a4a-cef044486cb1` (Scope: `UNIVERSITY`)
+- **Role Assigned:** `c0a7a032-9f5e-43aa-96f6-cd9e9d586ee5` → User `9459b130-a250-4a2d-98fb-87189fe36154` (Scope: `DEPARTMENT`)
+- **Role Assigned:** `547e2e39-4ca3-4f33-9b58-60856bd59452` → User `b8ec0adb-17ff-4515-91fb-52fb9092e895` (Scope: `UNIVERSITY`)
+- **Role Assigned:** `c0a7a032-9f5e-43aa-96f6-cd9e9d586ee5` → User `d97f7bd7-ea6c-493c-b34c-47bd536030d6` (Scope: `DEPARTMENT`)

@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 from fastapi import status
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -524,6 +524,61 @@ class RoleAssignmentService:
                 code="ROLE_NOT_ACTIVE",
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
+
+        if role.code == "EXECUTIVE":
+            now = datetime.now(timezone.utc)
+            admin_assignment = await self.session.execute(
+                select(UserRoleAssignment.id)
+                .join(Role, Role.id == UserRoleAssignment.role_id)
+                .where(
+                    UserRoleAssignment.user_id == actor_id,
+                    UserRoleAssignment.status == "ACTIVE",
+                    UserRoleAssignment.scope_type == "UNIVERSITY",
+                    UserRoleAssignment.valid_from <= now,
+                    or_(
+                        UserRoleAssignment.valid_to.is_(None),
+                        UserRoleAssignment.valid_to >= now,
+                    ),
+                    Role.code == "SYSTEM_ADMIN",
+                    Role.status == "ACTIVE",
+                )
+                .limit(1)
+            )
+            if admin_assignment.scalar_one_or_none() is None:
+                raise AuthorizationException(
+                    "Only a university-scoped System Admin can assign the Executive role."
+                )
+
+        separate_account_roles = {"SYSTEM_ADMIN", "EXECUTIVE", "DEAN", "HOD"}
+        if role.code in separate_account_roles:
+            now = datetime.now(timezone.utc)
+            conflicting_assignment = await self.session.execute(
+                select(Role.code)
+                .join(UserRoleAssignment, UserRoleAssignment.role_id == Role.id)
+                .where(
+                    UserRoleAssignment.user_id == data.user_id,
+                    UserRoleAssignment.status == "ACTIVE",
+                    UserRoleAssignment.valid_from <= now,
+                    or_(
+                        UserRoleAssignment.valid_to.is_(None),
+                        UserRoleAssignment.valid_to >= now,
+                    ),
+                    Role.status == "ACTIVE",
+                    Role.code.in_(separate_account_roles),
+                    Role.code != role.code,
+                )
+                .limit(1)
+            )
+            conflicting_role_code = conflicting_assignment.scalar_one_or_none()
+            if conflicting_role_code:
+                raise ConflictException(
+                    f"{role.code} and {conflicting_role_code} must use separate user accounts."
+                )
+
+        if role.code == "EXECUTIVE" and (
+            data.scope_type != "UNIVERSITY" or data.scope_unit_id is not None
+        ):
+            raise InvalidScopeError("Executive role assignments must use UNIVERSITY scope.")
 
         # Validate scope configuration
         if data.scope_type in ("UNIVERSITY", "PERSONAL"):

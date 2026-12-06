@@ -1,12 +1,16 @@
 import { ApiClientError, apiRequest, tokenStorage } from '@/services/api';
 import type {
   IdentityFootprintResponse,
+  CrossSchoolFacultyCandidate,
+  StaffDetailResponse,
+  StaffDirectoryEntry,
   TokenResponse,
   UserEffectiveScopesResponse,
+  ProfileFieldConfigurationInput,
+  ProfileFormResponse,
+  ProfileRole,
   UserResponse,
 } from '@/types';
-
-export type UserProfileData = NonNullable<UserResponse['profile']>;
 
 export interface LoginCredentials {
   username_or_email: string;
@@ -65,10 +69,40 @@ export const authService = {
     return res.data;
   },
 
-  async updateProfile(userId: string, data: Partial<UserProfileData>): Promise<UserProfileData> {
-    const res = await apiRequest<UserProfileData>(`/identity/users/${userId}/profile`, {
+  async listProfileFormRoles(): Promise<ProfileRole[]> {
+    const res = await apiRequest<ProfileRole[]>('/profile-forms/admin/roles');
+    return res.data;
+  },
+
+  async getProfileFormConfiguration(roleCode: string): Promise<ProfileFormResponse> {
+    const res = await apiRequest<ProfileFormResponse>(
+      `/profile-forms/admin/roles/${encodeURIComponent(roleCode)}`
+    );
+    return res.data;
+  },
+
+  async saveProfileFormConfiguration(
+    roleCode: string,
+    fields: ProfileFieldConfigurationInput[]
+  ): Promise<ProfileFormResponse> {
+    const res = await apiRequest<ProfileFormResponse>(
+      `/profile-forms/admin/roles/${encodeURIComponent(roleCode)}`,
+      { method: 'PUT', body: JSON.stringify({ fields }) }
+    );
+    return res.data;
+  },
+
+  async getMyProfileForm(roleCode: string): Promise<ProfileFormResponse> {
+    const res = await apiRequest<ProfileFormResponse>(
+      `/profile-forms/me?role_code=${encodeURIComponent(roleCode)}`
+    );
+    return res.data;
+  },
+
+  async updateMyProfileForm(roleCode: string, values: Record<string, unknown>): Promise<ProfileFormResponse> {
+    const res = await apiRequest<ProfileFormResponse>('/profile-forms/me', {
       method: 'PATCH',
-      body: JSON.stringify(data),
+      body: JSON.stringify({ role_code: roleCode, values }),
     });
     return res.data;
   },
@@ -90,29 +124,28 @@ export const authService = {
     return res.data;
   },
 
-  async listStaff(): Promise<
-    Array<{
-      id: string;
-      user_id?: string | null;
-      employee_code: string;
-      first_name: string;
-      last_name: string;
-      designation?: string | null;
-      staff_type: string;
-    }>
-  > {
-    const res = await apiRequest<
-      Array<{
-        id: string;
-        user_id?: string | null;
-        employee_code: string;
-        first_name: string;
-        last_name: string;
-        designation?: string | null;
-        staff_type: string;
-      }>
-    >('/staff?page_size=100');
-    return Array.isArray(res.data) ? res.data : [];
+  async listStaff(): Promise<StaffDirectoryEntry[]> {
+    const items: StaffDirectoryEntry[] = [];
+    let page = 1;
+    while (true) {
+      const res = await apiRequest<StaffDirectoryEntry[]>(`/staff?page=${page}&page_size=100`);
+      if (!Array.isArray(res.data)) {
+        throw new Error('Staff directory response was not a list.');
+      }
+      items.push(...res.data);
+      if (res.data.length < 100) return items;
+      page += 1;
+    }
+  },
+
+  async getStaffDetail(staffId: string): Promise<StaffDetailResponse> {
+    const res = await apiRequest<StaffDetailResponse>(`/staff/${encodeURIComponent(staffId)}/detail`);
+    return res.data;
+  },
+
+  async listCrossSchoolFaculty(): Promise<CrossSchoolFacultyCandidate[]> {
+    const res = await apiRequest<CrossSchoolFacultyCandidate[]>('/staff/cross-school-faculty');
+    return res.data;
   },
 
   async listAssignments(): Promise<
@@ -306,6 +339,7 @@ export const authService = {
       phone_number?: string;
       designation?: string;
       department_id?: string;
+      school_id?: string | null;
     }
   ): Promise<unknown> {
     const { designation, department_id, ...profileFields } = payload;

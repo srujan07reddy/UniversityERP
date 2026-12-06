@@ -123,7 +123,8 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 
   const url = path.startsWith('http') ? path : `${API_BASE_URL}${path.startsWith('/') ? '' : '/'}${path}`;
   const reqHeaders = new Headers(headers);
-  if (!reqHeaders.has('Content-Type') && rest.body !== undefined) {
+  const isFormData = typeof FormData !== 'undefined' && rest.body instanceof FormData;
+  if (!reqHeaders.has('Content-Type') && rest.body !== undefined && !isFormData) {
     reqHeaders.set('Content-Type', 'application/json');
   }
   if (!reqHeaders.has('X-Request-ID')) {
@@ -152,6 +153,28 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   }
 
   return parseJsonResponse<T>(response);
+}
+
+export async function apiDownload(path: string): Promise<Blob> {
+  const url = path.startsWith('http') ? path : `${API_BASE_URL}${path.startsWith('/') ? '' : '/'}${path}`;
+  const headers = new Headers({ 'X-Request-ID': generateRequestId() });
+  const token = tokenStorage.getAccessToken();
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+
+  let response = await fetch(url, { headers });
+  if (response.status === 401) {
+    const renewed = await refreshAccessToken();
+    if (renewed) {
+      headers.set('Authorization', `Bearer ${renewed}`);
+      response = await fetch(url, { headers });
+    }
+  }
+  if (!response.ok) {
+    await parseJsonResponse<never>(response);
+  }
+  return response.blob();
 }
 
 async function parseJsonResponse<T>(response: Response): Promise<APIResponse<T>> {

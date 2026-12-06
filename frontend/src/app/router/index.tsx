@@ -18,6 +18,8 @@ import { PlacementsPage } from '@/workspaces/PlacementsPage';
 import { ResearchPage } from '@/workspaces/ResearchPage';
 import { WorkflowInboxPage } from '@/workspaces/WorkflowInboxPage';
 import { WorkspaceOverviewPage } from '@/workspaces/WorkspaceOverviewPage';
+import { StudentOnDutyPage } from '@/workspaces/StudentOnDutyPage';
+import { AdministrationPage } from '@/workspaces/AdministrationPage';
 
 export const AppRouter: React.FC = () => {
   return (
@@ -46,7 +48,9 @@ export const AppRouter: React.FC = () => {
           <Route path="identity" element={<IdentityProfilePage />} />
           <Route path="directory" element={<DirectoryPage />} />
           <Route path="schools" element={<SchoolsPage />} />
+          <Route path="administration" element={<AdministrationPage />} />
           <Route path="leave" element={<LeavePage />} />
+          <Route path="student-on-duty" element={<StudentOnDutyPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

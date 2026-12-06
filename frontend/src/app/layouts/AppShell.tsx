@@ -29,6 +29,7 @@ import { Badge, Button } from '@/design-system/components';
 import { useTheme } from '@/design-system/themes/ThemeContext';
 import { MOTION_TIMINGS } from '@/design-system/tokens/institutional';
 import { notificationsService, workflowInboxService } from '@/services/notifications';
+import { ProfileModal } from '@/workspaces/ProfileModal';
 import type { WorkspaceRoleKey } from '@/types';
 import { cn } from '@/utilities';
 
@@ -46,6 +47,7 @@ export const AppShell: React.FC = () => {
   const { mode, toggleMode, departmentTheme } = useTheme();
   const location = useLocation();
   const [railCollapsed, setRailCollapsed] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
 
   const { data: unreadNotifications = [] } = useQuery({
     queryKey: ['notifications', 'unread'],
@@ -114,7 +116,7 @@ export const AppShell: React.FC = () => {
       label: 'Approvals',
       icon: GitPullRequest,
       badgeCount: myTasks.length,
-      roles: ['EXECUTIVE', 'DEAN', 'HOD', 'COE', 'FINANCE', 'PLACEMENT'],
+      roles: ['EXECUTIVE', 'DEAN', 'HOD', 'FACULTY', 'COE', 'FINANCE', 'PLACEMENT'],
     },
     { to: '/notifications', label: 'Inbox', icon: Bell, badgeCount: unreadNotifications.length },
     { to: '/identity', label: 'Identity & RBAC', icon: ShieldCheck },
@@ -122,20 +124,49 @@ export const AppShell: React.FC = () => {
     { to: '/directory', label: 'Staff & Students', icon: UserCheck, roles: ['SYSTEM_ADMIN', 'EXECUTIVE', 'DEAN', 'HOD'] },
     {
       to: '/leave',
-      label: 'Staff Leave',
+      label: 'Leave & On Duty',
       icon: CalendarDays,
       permissions: ['staff:leave:request', 'staff:leave:read'],
+    },
+    {
+      to: '/student-on-duty',
+      label: hasPermission('student:od:decide') ? 'Class Students' : 'Student On Duty',
+      icon: ClipboardCheck,
+      permissions: ['student:od:request', 'student:od:read', 'academic:coordinator:manage', 'academic:od-reason:manage'],
+    },
+    {
+      to: '/administration',
+      label: 'Administration',
+      icon: Building2,
+      permissions: ['academic:coordinator:manage'],
     },
   ];
 
   const navItems = allNavItems.filter(
     (item) =>
       (!item.roles || item.roles.includes(portalContext.workspaceRole)) &&
-      (!item.permissions || item.permissions.some(hasPermission))
+      (!item.permissions || item.permissions.some(hasPermission)) &&
+      !(item.to === '/leave' && hasPermission('staff:leave:read')) &&
+      !(
+        item.to === '/student-on-duty' &&
+        (
+          hasPermission('academic:coordinator:manage') ||
+          hasPermission('academic:od-reason:manage')
+        )
+      )
   );
+  const approvalsNavItem = navItems.find((item) => item.to === '/workflows');
+  const administrationNavItem = navItems.find((item) => item.to === '/administration');
   const leaveNavItem = navItems.find((item) => item.to === '/leave');
-  const mobileNavItems = leaveNavItem
-    ? [...navItems.filter((item) => item.to !== '/leave').slice(0, 4), leaveNavItem]
+  const studentOdNavItem = navItems.find((item) => item.to === '/student-on-duty');
+  const priorityNavItems = [approvalsNavItem, administrationNavItem, leaveNavItem, studentOdNavItem].filter(
+    (item): item is NavItem => Boolean(item)
+  );
+  const mobileNavItems = priorityNavItems.length
+    ? [
+        ...navItems.filter((item) => !priorityNavItems.includes(item)).slice(0, 5 - priorityNavItems.length),
+        ...priorityNavItems,
+      ]
     : navItems.slice(0, 5);
 
   const displayName =
@@ -218,7 +249,12 @@ export const AppShell: React.FC = () => {
         </nav>
 
         <div className="shrink-0 border-t border-white/10 p-3">
-          <div className="flex items-center gap-2.5 rounded-xl bg-white/5 p-2.5">
+          <button
+            type="button"
+            onClick={() => setProfileOpen(true)}
+            aria-label="Open profile"
+            className="flex w-full items-center gap-2.5 rounded-xl bg-white/5 p-2.5 text-left hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-gold"
+          >
             <UserCheck className="h-4 w-4 shrink-0 text-brand-gold" />
             {!railCollapsed && (
               <div className="min-w-0 flex-1">
@@ -226,7 +262,7 @@ export const AppShell: React.FC = () => {
                 <p className="truncate text-[10px] text-emerald-50/90">{user?.email}</p>
               </div>
             )}
-          </div>
+          </button>
           <button
             type="button"
             onClick={() => void logout()}
@@ -310,6 +346,8 @@ export const AppShell: React.FC = () => {
           </AnimatePresence>
         </main>
       </div>
+
+      <ProfileModal open={profileOpen} onClose={() => setProfileOpen(false)} />
 
       {/* Mobile Capacitor Safe-Area Bottom Navigation Bar */}
       <nav
