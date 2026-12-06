@@ -93,15 +93,27 @@ class StaffService:
         if not dept:
             raise NotFoundException(f"Department unit with ID {data.department_id} not found.")
 
-        if data.school_id:
-            school = await self.session.get(OrganizationalUnit, data.school_id)
+        school_id = data.school_id
+        if school_id is None:
+            if dept.unit_type == "SCHOOL":
+                school_id = dept.id
+            elif dept.parent_unit_id:
+                parent = await self.session.get(OrganizationalUnit, dept.parent_unit_id)
+                if parent and parent.unit_type == "SCHOOL":
+                    school_id = parent.id
+
+        if school_id:
+            school = await self.session.get(OrganizationalUnit, school_id)
             if not school:
-                raise NotFoundException(f"School unit with ID {data.school_id} not found.")
+                raise NotFoundException(f"School unit with ID {school_id} not found.")
+            if school.unit_type != "SCHOOL":
+                raise BadRequestException("school_id must reference a SCHOOL organizational unit.")
 
         # 3. Create Staff Entity
         staff_dict = data.model_dump(
             exclude={"initial_qualifications", "initial_experience"}, exclude_unset=True
         )
+        staff_dict["school_id"] = school_id
         staff_dict["staff_id"] = norm_staff_id
         if data.biometric_id:
             staff_dict["biometric_id"] = data.biometric_id.strip().upper()
@@ -361,10 +373,23 @@ class StaffService:
         if not target_dept:
             raise NotFoundException(f"Target department {data.new_department_id} not found.")
 
-        if data.new_school_id:
-            target_school = await self.session.get(OrganizationalUnit, data.new_school_id)
+        new_school_id = data.new_school_id
+        if new_school_id is None:
+            if target_dept.unit_type == "SCHOOL":
+                new_school_id = target_dept.id
+            elif target_dept.parent_unit_id:
+                parent = await self.session.get(OrganizationalUnit, target_dept.parent_unit_id)
+                if parent and parent.unit_type == "SCHOOL":
+                    new_school_id = parent.id
+            else:
+                new_school_id = staff.school_id
+
+        if new_school_id:
+            target_school = await self.session.get(OrganizationalUnit, new_school_id)
             if not target_school:
-                raise NotFoundException(f"Target school {data.new_school_id} not found.")
+                raise NotFoundException(f"Target school {new_school_id} not found.")
+            if target_school.unit_type != "SCHOOL":
+                raise BadRequestException("new_school_id must reference a SCHOOL organizational unit.")
 
         old_dept_id = staff.department_id
         old_school_id = staff.school_id
@@ -373,7 +398,7 @@ class StaffService:
             db_obj=staff,
             obj_in={
                 "department_id": data.new_department_id,
-                "school_id": data.new_school_id,
+                "school_id": new_school_id,
             },
         )
 
@@ -388,7 +413,7 @@ class StaffService:
                 "from_department_id": str(old_dept_id),
                 "to_department_id": str(data.new_department_id),
                 "from_school_id": str(old_school_id) if old_school_id else None,
-                "to_school_id": str(data.new_school_id) if data.new_school_id else None,
+                "to_school_id": str(new_school_id) if new_school_id else None,
             },
         })
 

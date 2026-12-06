@@ -91,7 +91,6 @@ export const SchoolsPage: React.FC = () => {
 
   const createSchoolMutation = useMutation({
     mutationFn: async () => {
-      const universityId = universities[0]?.id;
       if (!universityId) throw new Error('No university record found.');
       if (!schoolCode.trim() || !schoolName.trim()) throw new Error('School code and name are required.');
       return authService.createSchool({

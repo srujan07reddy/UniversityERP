@@ -298,23 +298,6 @@ export const AppShell: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2">
-            {portalContext.availableWorkspaces.length > 1 && (
-              <label className="flex items-center gap-1.5 text-xs">
-                <span className="hidden text-[var(--text-secondary)] lg:inline">Workspace:</span>
-                <select
-                  aria-label="Switch active workspace"
-                  value={portalContext.workspaceRole}
-                  onChange={(e) => switchWorkspace(e.target.value as WorkspaceRoleKey)}
-                  className="h-9 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs font-medium text-[var(--text-primary)] focus:border-brand-emerald focus:outline-none"
-                >
-                  {portalContext.availableWorkspaces.map((ws) => (
-                    <option key={ws} value={ws}>
-                      {ws.replace('_', ' ')}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
 
             <Button variant="ghost" size="sm" onClick={toggleMode} aria-label="Toggle color theme">
               {mode === 'dark' ? <Sun className="h-4 w-4 text-brand-gold" /> : <Moon className="h-4 w-4" />}

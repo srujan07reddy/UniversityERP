@@ -243,6 +243,7 @@ async def test_get_staff_and_not_found():
             },
         )
         assert create_res.status_code == 201
+        assert create_res.json()["data"]["school_id"] == infra["school_id"]
         sid = create_res.json()["data"]["id"]
 
         get_res = await client.get(f"/api/v1/staff/{sid}")
@@ -253,6 +254,30 @@ async def test_get_staff_and_not_found():
         nf_res = await client.get(f"/api/v1/staff/{fake_id}")
         assert nf_res.status_code == 404
         assert nf_res.json()["error"]["code"] == "RESOURCE_NOT_FOUND"
+
+
+@pytest.mark.asyncio
+async def test_staff_assigned_directly_to_school_keeps_school_link():
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        infra = await setup_staff_hierarchy(client)
+        create_res = await client.post(
+            "/api/v1/staff",
+            json={
+                "staff_id": f"STF-SCHOOL-{uuid.uuid4().hex[:6].upper()}",
+                "first_name": "School",
+                "last_name": "Member",
+                "date_of_birth": "1990-03-15",
+                "gender": "MALE",
+                "staff_type": "TEACHING",
+                "designation": "Professor",
+                "department_id": infra["school_id"],
+                "date_of_joining": "2026-06-01",
+            },
+        )
+
+        assert create_res.status_code == 201
+        assert create_res.json()["data"]["school_id"] == infra["school_id"]
 
 
 @pytest.mark.asyncio
@@ -428,12 +453,12 @@ async def test_staff_department_transfer():
             f"/api/v1/staff/{sid}/transfer",
             json={
                 "new_department_id": infra["dept2_id"],
-                "new_school_id": infra["school_id"],
                 "reason": "Transferred to ECE department for multidisciplinary IoT teaching",
             },
         )
         assert transfer_res.status_code == 200
         assert transfer_res.json()["data"]["department_id"] == infra["dept2_id"]
+        assert transfer_res.json()["data"]["school_id"] == infra["school_id"]
 
         dossier = (await client.get(f"/api/v1/staff/{sid}/detail")).json()["data"]
         events = dossier["lifecycle_events"]

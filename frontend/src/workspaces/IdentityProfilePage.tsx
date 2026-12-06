@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronUp,
   KeyRound,
+  Pencil,
   PlusCircle,
   ShieldCheck,
   UserCheck,
@@ -22,11 +23,11 @@ import {
   Input,
   useToast,
 } from '@/design-system/components';
-import { ApiClientError } from '@/services/api';
+import { ApiClientError, apiRequest } from '@/services/api';
 import { authService } from '@/services/authentication';
 import { ProfileFormBuilder } from '@/workspaces/ProfileFormBuilder';
 
-type CardKey = 'identity' | 'profile' | 'security' | 'add_staff' | 'bulk_staff' | 'assign_role' | 'scopes';
+type CardKey = 'identity' | 'profile' | 'security' | 'executives' | 'add_staff' | 'bulk_staff' | 'assign_role' | 'scopes';
 
 const generateTempPhone = () => `9${Math.floor(100000000 + Math.random() * 900000000)}`;
 
@@ -35,7 +36,7 @@ export const IdentityProfilePage: React.FC = () => {
   const { pushToast } = useToast();
   const queryClient = useQueryClient();
 
-  const [openCard, setOpenCard] = useState<CardKey | null>('identity');
+  const [openCard, setOpenCard] = useState<CardKey | null>(null);
   const toggleCard = (key: CardKey) => setOpenCard((prev) => (prev === key ? null : key));
 
   const activeRole = portalContext.workspaceRole;
@@ -71,11 +72,18 @@ export const IdentityProfilePage: React.FC = () => {
   const [newStaffLast, setNewStaffLast] = useState('');
   const [newStaffEmail, setNewStaffEmail] = useState('');
   const [newStaffPhone, setNewStaffPhone] = useState(generateTempPhone);
-  const [newStaffDesignation, setNewStaffDesignation] = useState('Professor');
+  const [newStaffDesignation, setNewStaffDesignation] = useState('Vice-Chancellor');
   const [newStaffDeptId, setNewStaffDeptId] = useState('');
   const [newStaffGender, setNewStaffGender] = useState('MALE');
   const [newStaffDob, setNewStaffDob] = useState('1985-01-01');
   const [newStaffJoining, setNewStaffJoining] = useState('2026-01-01');
+  const [execRoleTitle, setExecRoleTitle] = useState('Vice-Chancellor');
+  const [execExistingStaffId, setExecExistingStaffId] = useState('');
+  const [execName, setExecName] = useState('');
+  const [execStaffId, setExecStaffId] = useState('');
+  const [execEmail, setExecEmail] = useState('');
+  const [execPhone, setExecPhone] = useState(generateTempPhone);
+  const [editingExecId, setEditingExecId] = useState('');
   const [bulkLines, setBulkLines] = useState('');
   const [allowBulkUpdate, setAllowBulkUpdate] = useState(false);
 
@@ -219,6 +227,160 @@ export const IdentityProfilePage: React.FC = () => {
     onError: (err) => {
       pushToast({
         title: 'Role Assignment Failed',
+        description: err instanceof ApiClientError ? err.message : (err as Error).message,
+        tone: 'error',
+      });
+    },
+  });
+
+  const execRoleObj = availableRoles.find((r) => r.code === 'EXECUTIVE');
+  const execUserIds = new Set(
+    (Array.isArray(activeAssignments) ? activeAssignments : [])
+      .filter((a) => a.status === 'ACTIVE' && (a.role?.code === 'EXECUTIVE' || (execRoleObj && a.role_id === execRoleObj.id)))
+      .map((a) => a.user_id)
+  );
+  const executivesList = (Array.isArray(staffList) ? staffList : []).filter(
+    (s) =>
+      (s.user_id && execUserIds.has(s.user_id)) ||
+      ['vice-chancellor', 'pro-vice-chancellor', 'chancellor', 'pro-chancellor', 'registrar'].includes(
+        (s.designation || '').toLowerCase()
+      )
+  );
+
+  const appointExecutiveMutation = useMutation({
+    mutationFn: async () => {
+      if (editingExecId) {
+        if (!execName.trim() || !execEmail.trim() || !execPhone.trim()) {
+          throw new Error('Name, Email, and Phone Number are required.');
+        }
+        const parts = execName.trim().split(/\s+/);
+        const firstName = parts[0] || execName.trim();
+        const lastName = parts.slice(1).join(' ') || 'Executive';
+        const target = executivesList.find((e) => e.id === editingExecId);
+        await authService.updateStaff(editingExecId, {
+          first_name: firstName,
+          last_name: lastName,
+          institutional_email: execEmail.trim(),
+          phone_number: execPhone.trim(),
+          designation: execRoleTitle,
+        });
+        if (target?.user_id) {
+          await apiRequest<unknown>(`/identity/users/${target.user_id}/profile`, {
+            method: 'PATCH',
+            body: JSON.stringify({
+              first_name: firstName,
+              last_name: lastName,
+              display_name: `${execName.trim()} (${execRoleTitle})`,
+            }),
+          });
+        }
+        return { mode: 'updated' as const };
+      }
+
+      if (execExistingStaffId) {
+        const chosen = (Array.isArray(staffList) ? staffList : []).find((s) => s.id === execExistingStaffId);
+        if (!chosen || !chosen.user_id) throw new Error('Selected faculty must have a linked login account.');
+        await authService.updateStaff(chosen.id, { designation: execRoleTitle });
+        if (execRoleObj) {
+          await authService.assignRole({
+            user_id: chosen.user_id,
+            role_id: execRoleObj.id,
+            scope_type: 'UNIVERSITY',
+            assignment_reason: `Appointed as ${execRoleTitle}`,
+          });
+        }
+        return { mode: 'appointed' as const };
+      }
+
+      if (!execName.trim() || !execStaffId.trim() || !execEmail.trim() || !execPhone.trim()) {
+        throw new Error('Name, Staff ID, Email, and Phone Number are required.');
+      }
+      const parts = execName.trim().split(/\s+/);
+      const firstName = parts[0] || execName.trim();
+      const lastName = parts.slice(1).join(' ') || 'Executive';
+      const defaultUnitId = (Array.isArray(orgUnits) ? orgUnits : [])[0]?.id;
+      if (!defaultUnitId) throw new Error('Create at least one school/unit first.');
+
+      // Check if an Executive already holds this designation -> transfer/update profile & credentials
+      const existingHolder = executivesList.find(
+        (e) => (e.designation || '').toLowerCase() === execRoleTitle.toLowerCase()
+      );
+      if (existingHolder) {
+        await authService.updateStaff(existingHolder.id, {
+          first_name: firstName,
+          last_name: lastName,
+          institutional_email: execEmail.trim(),
+          phone_number: execPhone.trim(),
+        });
+        if (existingHolder.user_id) {
+          await apiRequest<unknown>(`/identity/users/${existingHolder.user_id}/profile`, {
+            method: 'PATCH',
+            body: JSON.stringify({
+              first_name: firstName,
+              last_name: lastName,
+              display_name: `${execName.trim()} (${execRoleTitle})`,
+            }),
+          });
+        }
+        return { mode: 'transferred' as const };
+      }
+
+      const created = (await authService.createStaff({
+        staff_id: execStaffId.trim(),
+        first_name: firstName,
+        last_name: lastName,
+        date_of_birth: '1975-01-01',
+        gender: 'OTHER',
+        institutional_email: execEmail.trim(),
+        phone_number: execPhone.trim(),
+        staff_type: 'EXECUTIVE',
+        designation: execRoleTitle,
+        department_id: defaultUnitId,
+        date_of_joining: '2026-01-01',
+        login_password: execPhone.trim(),
+      })) as { user_id?: string | null };
+
+      if (created?.user_id && execRoleObj) {
+        await authService.assignRole({
+          user_id: created.user_id,
+          role_id: execRoleObj.id,
+          scope_type: 'UNIVERSITY',
+          assignment_reason: `Appointed as ${execRoleTitle}`,
+        });
+      }
+      return { mode: 'created' as const };
+    },
+    onSuccess: async (res) => {
+      const usedPass = execPhone.trim();
+      setEditingExecId('');
+      setExecExistingStaffId('');
+      setExecName('');
+      setExecStaffId('');
+      setExecEmail('');
+      setExecPhone(generateTempPhone());
+      await Promise.all([
+        queryClient.refetchQueries({ queryKey: ['staff', 'assignable'] }),
+        queryClient.refetchQueries({ queryKey: ['access-control', 'assignments'] }),
+      ]);
+      pushToast({
+        title:
+          res.mode === 'updated'
+            ? 'Executive Updated'
+            : res.mode === 'transferred'
+              ? 'Executive Transferred'
+              : 'Executive Appointed',
+        description:
+          res.mode === 'updated'
+            ? `${execRoleTitle} details updated.`
+            : res.mode === 'appointed'
+              ? `${execRoleTitle} role assigned to existing faculty.`
+              : `${execRoleTitle} saved. Login password (phone): ${usedPass}`,
+        tone: 'success',
+      });
+    },
+    onError: (err) => {
+      pushToast({
+        title: 'Executive Action Failed',
         description: err instanceof ApiClientError ? err.message : (err as Error).message,
         tone: 'error',
       });
@@ -495,6 +657,147 @@ export const IdentityProfilePage: React.FC = () => {
         )}
       </Card>
 
+      {isAdminOrRegistrar && (
+        <Card className={openCard === 'executives' ? 'md:col-span-2 lg:col-span-3' : ''}>
+          {renderToggleHeader(
+            'executives',
+            <UserCheck className="h-5 w-5 text-brand-emerald dark:text-brand-gold" />,
+            'Executives',
+            'View, appoint, or transfer University Executives',
+            <Badge variant="gold">{executivesList.length} Executives</Badge>
+          )}
+          {openCard === 'executives' && (
+            <CardContent className="space-y-5">
+              {executivesList.length > 0 && (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {executivesList.map((ex) => {
+                    const exAny = ex as { staff_id?: string; institutional_email?: string | null; phone_number?: string | null };
+                    return (
+                      <div key={ex.id} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)]/40 p-3 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-[var(--text-primary)]">
+                            {ex.first_name} {ex.last_name}
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <Badge variant="gold">{ex.designation}</Badge>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingExecId(ex.id);
+                                setExecExistingStaffId('');
+                                setExecRoleTitle(ex.designation || 'Vice-Chancellor');
+                                setExecName(`${ex.first_name} ${ex.last_name}`);
+                                setExecStaffId(exAny.staff_id || ex.employee_code || '');
+                                setExecEmail(exAny.institutional_email || '');
+                                setExecPhone(exAny.phone_number || '');
+                              }}
+                              className="rounded-lg p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
+                              title="Edit executive details"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                        <p className="mt-1 text-[var(--text-secondary)]">ID: {exAny.staff_id || ex.employee_code}</p>
+                        <p className="text-[var(--text-secondary)]">Email: {exAny.institutional_email || '—'}</p>
+                        <p className="text-[var(--text-secondary)]">Phone / Temp Pass: {exAny.phone_number || '—'}</p>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  appointExecutiveMutation.mutate();
+                }}
+                className="grid grid-cols-1 gap-4 border-t border-[var(--border-subtle)] pt-4 sm:grid-cols-2 lg:grid-cols-3"
+              >
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-medium text-[var(--text-secondary)]">Executive Role</label>
+                  <select
+                    value={execRoleTitle}
+                    onChange={(e) => setExecRoleTitle(e.target.value)}
+                    className="h-10 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)]"
+                  >
+                    <option value="Vice-Chancellor">Vice-Chancellor</option>
+                    <option value="Pro-Vice-Chancellor">Pro-Vice-Chancellor</option>
+                    <option value="Chancellor">Chancellor</option>
+                    <option value="Pro-Chancellor">Pro-Chancellor</option>
+                    <option value="Registrar">Registrar</option>
+                  </select>
+                </div>
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-medium text-[var(--text-secondary)]">
+                    Select Registered Faculty (Optional)
+                  </label>
+                  <select
+                    value={execExistingStaffId}
+                    onChange={(e) => {
+                      const sid = e.target.value;
+                      setExecExistingStaffId(sid);
+                      const chosen = (Array.isArray(staffList) ? staffList : []).find((s) => s.id === sid) as
+                        | {
+                            id: string;
+                            staff_id?: string;
+                            employee_code: string;
+                            first_name: string;
+                            last_name: string;
+                            institutional_email?: string | null;
+                            phone_number?: string | null;
+                          }
+                        | undefined;
+                      if (chosen) {
+                        setExecName(`${chosen.first_name} ${chosen.last_name}`);
+                        setExecStaffId(chosen.staff_id || chosen.employee_code || '');
+                        setExecEmail(chosen.institutional_email || '');
+                        setExecPhone(chosen.phone_number || generateTempPhone());
+                      }
+                    }}
+                    className="h-10 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)]"
+                  >
+                    <option value="">-- Or enter new executive below --</option>
+                    {(Array.isArray(staffList) ? staffList : [])
+                      .filter((s) => Boolean(s.user_id))
+                      .map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.first_name} {s.last_name} ({(s as { staff_id?: string }).staff_id || s.employee_code})
+                        </option>
+                      ))}
+                  </select>
+                </div>
+                <Input label="Full Name" value={execName} onChange={(e) => setExecName(e.target.value)} placeholder="Dr. R Baskaran" />
+                <Input label="Staff ID" value={execStaffId} onChange={(e) => setExecStaffId(e.target.value)} placeholder="e.g. VC-001" />
+                <Input label="Mail ID (Login)" type="email" value={execEmail} onChange={(e) => setExecEmail(e.target.value)} placeholder="vc@jeppiaaruniversity.ac.in" />
+                <Input label="Phone Number (Temp Password)" value={execPhone} onChange={(e) => setExecPhone(e.target.value)} />
+                <div className="flex items-end gap-2">
+                  <Button type="submit" variant="primary" size="sm" loading={appointExecutiveMutation.isPending}>
+                    {editingExecId ? 'Save Executive Details' : 'Appoint / Transfer Executive'}
+                  </Button>
+                  {editingExecId && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setEditingExecId('');
+                        setExecName('');
+                        setExecStaffId('');
+                        setExecEmail('');
+                        setExecPhone(generateTempPhone());
+                      }}
+                    >
+                      Cancel
+                    </Button>
+                  )}
+                </div>
+              </form>
+            </CardContent>
+          )}
+        </Card>
+      )}
+
       {canAssignRoles && (
         <Card className={openCard === 'add_staff' ? 'md:col-span-2 lg:col-span-3' : ''}>
           {renderToggleHeader(
@@ -525,6 +828,15 @@ export const IdentityProfilePage: React.FC = () => {
                     onChange={(e) => setNewStaffDesignation(e.target.value)}
                     className="h-10 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)]"
                   >
+                    {isAdminOrRegistrar && (
+                      <>
+                        <option value="Vice-Chancellor">Vice-Chancellor</option>
+                        <option value="Pro-Vice-Chancellor">Pro-Vice-Chancellor</option>
+                        <option value="Chancellor">Chancellor</option>
+                        <option value="Pro-Chancellor">Pro-Chancellor</option>
+                        <option value="Registrar">Registrar</option>
+                      </>
+                    )}
                     <option value="Professor">Professor</option>
                     <option value="Associate Professor">Associate Professor</option>
                     <option value="Assistant Professor">Assistant Professor</option>

@@ -1,6 +1,6 @@
 import uuid
 from typing import Any, List, Optional, Sequence
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.platform.organization.models import (
@@ -47,6 +47,32 @@ class UniversityRepository(BaseRepository[University, UniversityCreate, Universi
         result = await self.session.execute(query)
         return result.scalars().first()
 
+    async def list_active_by_school_count(
+        self,
+        *,
+        offset: int = 0,
+        limit: int = 50,
+    ) -> Sequence[University]:
+        active_school_count = (
+            select(func.count(OrganizationalUnit.id))
+            .where(
+                OrganizationalUnit.university_id == University.id,
+                OrganizationalUnit.unit_type == "SCHOOL",
+                func.lower(OrganizationalUnit.status) == "active",
+            )
+            .correlate(University)
+            .scalar_subquery()
+        )
+        query = (
+            select(University)
+            .where(func.lower(University.status) == "active")
+            .order_by(active_school_count.desc(), University.created_at.asc(), University.id)
+            .offset(offset)
+            .limit(limit)
+        )
+        result = await self.session.execute(query)
+        return result.scalars().all()
+
 
 class OrganizationalUnitRepository(BaseRepository[OrganizationalUnit, OrganizationalUnitCreate, OrganizationalUnitUpdate]):
     def __init__(self, session: AsyncSession):
@@ -75,12 +101,18 @@ class OrganizationalUnitRepository(BaseRepository[OrganizationalUnit, Organizati
         result = await self.session.execute(query)
         return result.scalars().all()
 
-    async def get_by_type(self, university_id: uuid.UUID, unit_type: str) -> Sequence[OrganizationalUnit]:
-        query = (
-            select(self.model)
-            .where(self.model.university_id == university_id, self.model.unit_type == unit_type)
-            .order_by(self.model.name)
-        )
+    async def list_for_university(
+        self,
+        university_id: uuid.UUID,
+        *,
+        unit_type: Optional[str] = None,
+        offset: int = 0,
+        limit: int = 50,
+    ) -> Sequence[OrganizationalUnit]:
+        query = select(self.model).where(self.model.university_id == university_id)
+        if unit_type:
+            query = query.where(self.model.unit_type == unit_type)
+        query = query.order_by(self.model.name, self.model.id).offset(offset).limit(limit)
         result = await self.session.execute(query)
         return result.scalars().all()
 

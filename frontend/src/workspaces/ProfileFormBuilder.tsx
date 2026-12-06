@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Save } from 'lucide-react';
+import { ChevronDown, ChevronUp, Plus, Save, SlidersHorizontal } from 'lucide-react';
 import { useAuth } from '@/app/providers/AuthContext';
 import {
   Badge,
@@ -29,6 +29,7 @@ export const ProfileFormBuilder: React.FC = () => {
   const queryClient = useQueryClient();
   const isSystemAdmin =
     portalContext.workspaceRole === 'SYSTEM_ADMIN' && hasPermission('identity:profile-form:manage');
+  const [isOpen, setIsOpen] = useState(false);
   const [selectedRole, setSelectedRole] = useState('');
   const [fields, setFields] = useState<ProfileFormField[]>([]);
   const [newLabel, setNewLabel] = useState('');
@@ -121,12 +122,26 @@ export const ProfileFormBuilder: React.FC = () => {
 
   return (
     <Card>
-      <CardHeader>
-        <CardTitle className="text-sm">Role Profile Form Builder</CardTitle>
-        <CardDescription>
-          Configure which profile details users can edit for each ERP role. Only System Admin can change these forms.
-        </CardDescription>
+      <CardHeader
+        onClick={() => setIsOpen((v) => !v)}
+        className="cursor-pointer flex-row items-center justify-between gap-3 select-none hover:bg-[var(--bg-muted)]/30"
+      >
+        <div className="flex items-center gap-3">
+          <SlidersHorizontal className="h-5 w-5 text-brand-emerald dark:text-brand-gold" />
+          <div>
+            <CardTitle className="text-sm">Role Profile Form Builder</CardTitle>
+            <CardDescription>
+              Configure which profile details users can edit for each ERP role. Only System Admin can change these forms.
+            </CardDescription>
+          </div>
+        </div>
+        {isOpen ? (
+          <ChevronUp className="h-4 w-4 text-[var(--text-secondary)]" />
+        ) : (
+          <ChevronDown className="h-4 w-4 text-[var(--text-secondary)]" />
+        )}
       </CardHeader>
+      {isOpen && (
       <CardContent className="space-y-5">
         {rolesQuery.isLoading ? <Skeleton lines={2} /> : rolesQuery.isError ? (
           <p className="text-sm text-red-600">
@@ -271,6 +286,7 @@ export const ProfileFormBuilder: React.FC = () => {
           </>
         )}
       </CardContent>
+      )}
     </Card>
   );
 };

@@ -8,7 +8,12 @@ import { notificationsService, workflowInboxService } from '@/services/notificat
 import { WidgetRenderer } from '@/student-portal/widgets/WidgetRenderer';
 
 export const WorkspaceOverviewPage: React.FC = () => {
-  const { user, permissions, portalContext } = useAuth();
+  const { user, footprint, permissions, portalContext } = useAuth();
+  const fpAny = footprint as {
+    staff_dossier?: { designation?: string | null } | null;
+    staff_profile?: { designation?: string | null } | null;
+  } | null;
+  const executiveDesignation = fpAny?.staff_dossier?.designation || fpAny?.staff_profile?.designation;
 
   const { data: unread = [], isLoading: loadingNotifs } = useQuery({
     queryKey: ['notifications', 'unread'],
@@ -29,6 +34,9 @@ export const WorkspaceOverviewPage: React.FC = () => {
             <Badge variant="gold">Active Workspace • {portalContext.workspaceRole.replace('_', ' ')}</Badge>
             <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">
               Welcome, {user?.profile?.display_name || user?.username}
+              {portalContext.workspaceRole === 'EXECUTIVE' && executiveDesignation
+                ? ` — ${executiveDesignation}`
+                : ''}
             </h2>
             <p className="text-xs text-emerald-100/85">
               Resolved Template: <span className="font-semibold text-white">{portalContext.templateId}</span> • Department

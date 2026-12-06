@@ -120,7 +120,8 @@ describe('role-based profile forms', () => {
     });
     renderWithQuery(<ProfileFormBuilder />);
 
-    expect(await screen.findByText('Role Profile Form Builder')).toBeInTheDocument();
+    const builderHeader = await screen.findByText('Role Profile Form Builder');
+    fireEvent.click(builderHeader);
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Save Form' })).toBeEnabled();
     });

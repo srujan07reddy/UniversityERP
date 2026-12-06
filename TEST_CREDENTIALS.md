@@ -2,10 +2,11 @@
 
 > **Note:** For local testing only. Do not commit production credentials.
 
-## System Administrator (`SYSTEM_ADMIN`)
+## System Administrator (`SYSTEM_ADMIN`) & Executive (`EXECUTIVE`)
 
 - **Username / Email:** `adm45_6391ff@jeppiaar.ac.in` *(or `adm45_6391ff`)*
 - **Password:** `TestPass123!`
+- **Workspaces:** Includes both `SYSTEM_ADMIN` and `EXECUTIVE` (switchable via the top-right **Workspace** dropdown).
 
 ---
 
@@ -292,3 +293,6 @@ When creating a new Dean or Faculty member in **Identity & RBAC** (`/identity`):
 - **Role Assigned:** `c0a7a032-9f5e-43aa-96f6-cd9e9d586ee5` → User `9459b130-a250-4a2d-98fb-87189fe36154` (Scope: `DEPARTMENT`)
 - **Role Assigned:** `547e2e39-4ca3-4f33-9b58-60856bd59452` → User `b8ec0adb-17ff-4515-91fb-52fb9092e895` (Scope: `UNIVERSITY`)
 - **Role Assigned:** `c0a7a032-9f5e-43aa-96f6-cd9e9d586ee5` → User `d97f7bd7-ea6c-493c-b34c-47bd536030d6` (Scope: `DEPARTMENT`)
+- **Role Assigned:** `547e2e39-4ca3-4f33-9b58-60856bd59452` → User `e497c600-18a2-45e0-8fd9-3f9d224e45c6` (Scope: `UNIVERSITY`)
+
+- **User Created:** `pro_vc` | **Email:** `provicechancellor@jeppiaaruniversity.ac.in` | **Temp Password:** `9043536557`

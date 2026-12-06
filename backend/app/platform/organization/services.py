@@ -79,7 +79,7 @@ class OrganizationService:
         return univ
 
     async def list_universities(self, offset: int = 0, limit: int = 50) -> Sequence[University]:
-        return await self.univ_repo.get_multi(offset=offset, limit=limit)
+        return await self.univ_repo.list_active_by_school_count(offset=offset, limit=limit)
 
     # --------------------------------------------------------------------------
     # Organizational Unit Operations (Schools, Departments, Functional Units)
@@ -167,9 +167,12 @@ class OrganizationService:
         offset: int = 0,
         limit: int = 50,
     ) -> Sequence[OrganizationalUnit]:
-        if unit_type:
-            return await self.unit_repo.get_by_type(university_id, unit_type)
-        return await self.unit_repo.get_multi(offset=offset, limit=limit)
+        return await self.unit_repo.list_for_university(
+            university_id,
+            unit_type=unit_type,
+            offset=offset,
+            limit=limit,
+        )
 
     async def get_organization_tree(self, university_id: uuid.UUID) -> List[OrganizationalUnitTreeResponse]:
         """

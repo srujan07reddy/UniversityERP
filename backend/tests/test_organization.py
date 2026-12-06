@@ -118,6 +118,106 @@ async def test_school_and_department_hierarchy_and_tree():
 
 
 @pytest.mark.asyncio
+async def test_list_units_is_scoped_to_university_and_honors_pagination():
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        target_university = await client.post(
+            "/api/v1/organization/universities",
+            json={"code": f"LIST-{uuid.uuid4().hex[:6].upper()}", "name": "Target University"},
+        )
+        target_university_id = target_university.json()["data"]["id"]
+        other_university = await client.post(
+            "/api/v1/organization/universities",
+            json={"code": f"OTHER-{uuid.uuid4().hex[:6].upper()}", "name": "Other University"},
+        )
+        other_university_id = other_university.json()["data"]["id"]
+
+        target_units = []
+        for code, name, unit_type in (
+            (f"A-{uuid.uuid4().hex[:4].upper()}", "A School", "SCHOOL"),
+            (f"B-{uuid.uuid4().hex[:4].upper()}", "B Department", "DEPARTMENT"),
+        ):
+            response = await client.post(
+                "/api/v1/organization/units",
+                json={
+                    "university_id": target_university_id,
+                    "code": code,
+                    "name": name,
+                    "unit_type": unit_type,
+                },
+            )
+            assert response.status_code == 201
+            target_units.append(response.json()["data"]["id"])
+
+        unrelated_unit = await client.post(
+            "/api/v1/organization/units",
+            json={
+                "university_id": other_university_id,
+                "code": f"OTHER-{uuid.uuid4().hex[:4].upper()}",
+                "name": "Unrelated School",
+                "unit_type": "SCHOOL",
+            },
+        )
+        assert unrelated_unit.status_code == 201
+
+        first_page = await client.get(
+            "/api/v1/organization/units",
+            params={"university_id": target_university_id, "offset": 0, "limit": 1},
+        )
+        second_page = await client.get(
+            "/api/v1/organization/units",
+            params={"university_id": target_university_id, "offset": 1, "limit": 1},
+        )
+
+        assert first_page.status_code == 200
+        assert second_page.status_code == 200
+        assert first_page.json()["data"][0]["id"] == target_units[0]
+        assert second_page.json()["data"][0]["id"] == target_units[1]
+
+
+@pytest.mark.asyncio
+async def test_universities_with_more_active_schools_are_listed_first():
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        universities = []
+        for code in ("UNIV-MANY", "UNIV-ONE"):
+            response = await client.post(
+                "/api/v1/organization/universities",
+                json={"code": f"{code}-{uuid.uuid4().hex[:6].upper()}", "name": code},
+            )
+            assert response.status_code == 201
+            universities.append(response.json()["data"]["id"])
+
+        for index in range(2):
+            response = await client.post(
+                "/api/v1/organization/units",
+                json={
+                    "university_id": universities[0],
+                    "code": f"MANY-{index}-{uuid.uuid4().hex[:4].upper()}",
+                    "name": f"Many School {index}",
+                    "unit_type": "SCHOOL",
+                },
+            )
+            assert response.status_code == 201
+
+        response = await client.post(
+            "/api/v1/organization/units",
+            json={
+                "university_id": universities[1],
+                "code": f"ONE-{uuid.uuid4().hex[:4].upper()}",
+                "name": "One School",
+                "unit_type": "SCHOOL",
+            },
+        )
+        assert response.status_code == 201
+
+        listed = await client.get("/api/v1/organization/universities", params={"limit": 100})
+        assert listed.status_code == 200
+        listed_ids = [university["id"] for university in listed.json()["data"]]
+        assert listed_ids.index(universities[0]) < listed_ids.index(universities[1])
+
+
+@pytest.mark.asyncio
 async def test_explicit_cross_unit_relationships():
     """Verify non-hierarchical matrix relationships (e.g. Functional Unit coordination)."""
     univ_code = f"REL-{uuid.uuid4().hex[:6].upper()}"

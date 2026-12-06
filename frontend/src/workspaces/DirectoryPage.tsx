@@ -549,6 +549,7 @@ export const DirectoryPage: React.FC = () => {
                 <table className="w-full text-left text-xs">
                   <thead className="bg-[var(--bg-muted)]/60 text-[var(--text-secondary)]">
                     <tr>
+                      <th className="px-3 py-2.5 font-semibold">S.No</th>
                       <th className="px-3 py-2.5 font-semibold">Staff ID</th>
                       <th className="px-3 py-2.5 font-semibold">Name</th>
                       <th className="px-3 py-2.5 font-semibold">School</th>
@@ -560,7 +561,7 @@ export const DirectoryPage: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--border-subtle)]">
-                    {filteredStaff.map((s) => {
+                    {filteredStaff.map((s, idx) => {
                       const staffCode = (s as { staff_id?: string }).staff_id || s.employee_code;
                       const phone = (s as { phone_number?: string | null }).phone_number || '—';
                       const email = (s as { institutional_email?: string | null }).institutional_email || '—';
@@ -593,6 +594,7 @@ export const DirectoryPage: React.FC = () => {
                             }));
                           }}
                         >
+                          <td className="px-3 py-2.5 text-[var(--text-secondary)]">{idx + 1}</td>
                           <td className="px-3 py-2.5 font-medium text-[var(--text-primary)]">{staffCode}</td>
                           <td className="px-3 py-2.5 font-semibold text-[var(--text-primary)]">
                             {s.first_name} {s.last_name}
@@ -657,6 +659,7 @@ export const DirectoryPage: React.FC = () => {
                 <table className="w-full text-left text-xs">
                   <thead className="bg-[var(--bg-muted)]/60 text-[var(--text-secondary)]">
                     <tr>
+                      <th className="px-3 py-2.5 font-semibold">S.No</th>
                       <th className="px-3 py-2.5 font-semibold">Admission ID</th>
                       <th className="px-3 py-2.5 font-semibold">Name</th>
                       <th className="px-3 py-2.5 font-semibold">Status</th>
@@ -664,14 +667,18 @@ export const DirectoryPage: React.FC = () => {
                   </thead>
                   <tbody className="divide-y divide-[var(--border-subtle)]">
                     {studentsList.map(
-                      (st: {
-                        id: string;
-                        admission_number?: string;
-                        first_name?: string;
-                        last_name?: string;
-                        student_status?: string;
-                      }) => (
+                      (
+                        st: {
+                          id: string;
+                          admission_number?: string;
+                          first_name?: string;
+                          last_name?: string;
+                          student_status?: string;
+                        },
+                        idx: number
+                      ) => (
                         <tr key={st.id} className="hover:bg-[var(--bg-muted)]/40">
+                          <td className="px-3 py-2.5 text-[var(--text-secondary)]">{idx + 1}</td>
                           <td className="px-3 py-2.5 font-medium text-[var(--text-primary)]">
                             {st.admission_number || st.id}
                           </td>

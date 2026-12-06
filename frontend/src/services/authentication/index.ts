@@ -119,7 +119,7 @@ export const authService = {
 
   async listRoles(): Promise<Array<{ id: string; code: string; name: string; status: string }>> {
     const res = await apiRequest<Array<{ id: string; code: string; name: string; status: string }>>(
-      '/access-control/roles'
+      '/access-control/roles?status=ACTIVE'
     );
     return res.data;
   },
@@ -176,10 +176,19 @@ export const authService = {
   },
 
   async listUniversities(): Promise<Array<{ id: string; code: string; name: string }>> {
-    const res = await apiRequest<Array<{ id: string; code: string; name: string }>>(
-      '/organization/universities'
-    );
-    return Array.isArray(res.data) ? res.data : [];
+    const universities: Array<{ id: string; code: string; name: string }> = [];
+    let offset = 0;
+    const limit = 100;
+    while (true) {
+      const params = new URLSearchParams({ offset: String(offset), limit: String(limit) });
+      const res = await apiRequest<typeof universities>(`/organization/universities?${params.toString()}`);
+      if (!Array.isArray(res.data)) {
+        throw new Error('University response was not a list.');
+      }
+      universities.push(...res.data);
+      if (res.data.length < limit) return universities;
+      offset += limit;
+    }
   },
 
   async createSchool(payload: {
@@ -235,20 +244,32 @@ export const authService = {
       parent_unit_id?: string | null;
     }>
   > {
-    const query = universityId ? `?university_id=${encodeURIComponent(universityId)}&limit=100` : '';
-    const res = await apiRequest<
-      Array<{
-        id: string;
-        code: string;
-        name: string;
-        unit_type: string;
-        status?: string;
-        parent_unit_id?: string | null;
-      }>
-    >(`/organization/units${query}`);
-    return Array.isArray(res.data)
-      ? res.data.filter((unit) => !unit.status || unit.status.toLowerCase() === 'active')
-      : [];
+    if (!universityId) return [];
+    const units: Array<{
+      id: string;
+      code: string;
+      name: string;
+      unit_type: string;
+      status?: string;
+      parent_unit_id?: string | null;
+    }> = [];
+    let offset = 0;
+    const limit = 100;
+    while (true) {
+      const params = new URLSearchParams({
+        university_id: universityId,
+        offset: String(offset),
+        limit: String(limit),
+      });
+      const res = await apiRequest<typeof units>(`/organization/units?${params.toString()}`);
+      if (!Array.isArray(res.data)) {
+        throw new Error('Organizational unit response was not a list.');
+      }
+      units.push(...res.data);
+      if (res.data.length < limit) break;
+      offset += limit;
+    }
+    return units.filter((unit) => !unit.status || unit.status.toLowerCase() === 'active');
   },
 
   async listStudents(options: { page?: number; pageSize?: number; search?: string } = {}): Promise<StudentDirectoryEntry[]> {
@@ -363,7 +384,6 @@ export const authService = {
         method: 'POST',
         body: JSON.stringify({
           new_department_id: department_id,
-          new_school_id: department_id,
           reason: 'Updated via Directory',
         }),
       });
