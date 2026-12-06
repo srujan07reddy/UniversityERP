@@ -40,7 +40,12 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 # Inject dynamic database URL from application settings (never hardcoded)
-config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)
+db_url = settings.DATABASE_URL
+if db_url.startswith("postgres://"):
+    db_url = db_url.replace("postgres://", "postgresql+asyncpg://", 1)
+elif db_url.startswith("postgresql://"):
+    db_url = db_url.replace("postgresql://", "postgresql+asyncpg://", 1)
+config.set_main_option("sqlalchemy.url", db_url)
 
 # Add our application metadata object for 'autogenerate' support
 target_metadata = Base.metadata
