@@ -53,7 +53,7 @@ export function resolveAvailableWorkspaces(
   const userType = (footprint?.user_type || '').toUpperCase();
   if (userType === 'STUDENT' || footprint?.linked_student) {
     roles.add('STUDENT');
-  } else if (userType === 'FACULTY' && roles.size === 0) {
+  } else if (userType === 'FACULTY' || userType === 'STAFF' || Boolean(footprint?.linked_staff)) {
     roles.add('FACULTY');
   } else if (roles.size === 0) {
     roles.add('STUDENT');
